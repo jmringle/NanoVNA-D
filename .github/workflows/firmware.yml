@@ -1,0 +1,34 @@
+name: firmware
+# Builds the 2.8" NanoVNA-H firmware (STM32F072) and checks it fits the 96 KB program area: past that it
+# would overwrite the settings and calibration kept in the last 32 KB of flash (hardware.h,
+# NANOVNA_STM32_F072/STM32F072xB.ld). The H.bin is kept as an artifact with its SHA-256.
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build-h:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the Makefile names the build from `git describe --tags`
+      - name: ARM compiler (Ubuntu's gcc-arm-none-eabi; NanoVNA-D's README says recent gcc works)
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
+      - run: arm-none-eabi-gcc --version | head -1
+      - run: make TARGET=F072 -j"$(nproc)"
+      - name: H.bin fits the program area and names its chip
+        run: |
+          size=$(stat -c %s build/H.bin)
+          echo "H.bin: $size of 98304 bytes ($((98304 - size)) left)"
+          if [ "$size" -gt 98304 ]; then
+            echo "::error::H.bin is $size bytes, over the 96 KB program area: it would overwrite the calibration"
+            exit 1
+          fi
+          grep -q "STM32F072" build/H.bin || { echo "::error::H.bin doesn't name the STM32F072"; exit 1; }
+          (cd build && sha256sum H.bin | tee H.bin.sha256)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: NanoVNA-H-firmware
+          path: |
+            build/H.bin
+            build/H.bin.sha256
