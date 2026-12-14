@@ -1,6 +1,6 @@
 /*
  * Matchet's tables and restricted-band check, tested on the PC (not the NanoVNA):
- *   cc -std=c11 -Wall -Wextra -Werror -o test_tables matchet/tests/test_tables.c matchet/restricted.c matchet/tables.c && ./test_tables
+ *   make -C matchet tables-test
  * The cases (restricted_cases.h) are generated from the Matchet app's tests/restricted_cases.json, so the
  * firmware's check and the app's Python check are held to the same answers.
  */

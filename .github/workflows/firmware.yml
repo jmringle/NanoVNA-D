@@ -50,11 +50,17 @@ jobs:
           path: |
             build/H.bin
             build/H.bin.sha256
-  # Matchet's tables and restricted-band check, on the PC: the cases are the Matchet app's
-  # (tests/restricted_cases.json, generated into matchet/tests/restricted_cases.h).
-  matchet-tables:
+  # Matchet's PC-side checks (matchet/Makefile): the tables and restricted-band check, with the Matchet app's
+  # shared cases; the screens in the simulator, which fails on overlapping or off-screen text. The
+  # screenshots are kept as an artifact.
+  matchet-pc:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - run: cc -std=c11 -Wall -Wextra -Werror -o test_tables matchet/tests/test_tables.c matchet/restricted.c matchet/tables.c
-      - run: ./test_tables
+      - run: make -C matchet test
+      - run: make -C matchet sim
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: matchet-screens
+          path: matchet/build/screens/*.bmp

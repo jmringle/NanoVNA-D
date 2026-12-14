@@ -1,0 +1,31 @@
+/* Matchet's drawing layer: portrait, 240 x 320, ports on top. Screens draw only through this, so the same
+ * screen code runs on the NanoVNA (an LCD backend) and in the PC simulator (sim/sim.c). */
+#ifndef MATCHET_GFX_H
+#define MATCHET_GFX_H
+
+#include <stdint.h>
+
+#define SCREEN_W 240
+#define SCREEN_H 320
+
+typedef uint16_t color_t;  // RGB565, as the NanoVNA's LCD takes it
+#define RGB565(r, g, b) ((color_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
+#define COLOR_BLACK    RGB565(0, 0, 0)
+#define COLOR_WHITE    RGB565(255, 255, 255)
+#define COLOR_SELECTED RGB565(0, 90, 200)
+
+// A bitmap font: `count` glyphs from character `first`, each `height` bytes, one per row, leftmost pixel in
+// bit 7. The first byte's low 3 bits are 8 minus the glyph's width (NanoVNA-D's font convention).
+typedef struct { uint8_t first, count, height; const uint8_t *bits; } font_t;
+extern const font_t font_body;
+
+// The backend (sim/sim.c, or the LCD's): fill a rectangle, and hear about each text drawn (the simulator
+// checks text for overlap; the LCD ignores it). Both clip to the screen.
+void gfx_fill(int x, int y, int w, int h, color_t color);
+void gfx_text_drawn(int x, int y, int w, int h, const char *text);
+
+// Shared: text in a font, its top-left at x, y; returns its width. Characters the font lacks draw as '?'.
+int gfx_text(int x, int y, const char *text, const font_t *font, color_t color);
+int gfx_text_width(const char *text, const font_t *font);
+
+#endif
