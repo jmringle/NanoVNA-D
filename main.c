@@ -2714,8 +2714,9 @@ VNA_SHELL_FUNCTION(cmd_lcd){
 // debug-gcc13-freeze: runs in the shell (main) thread, so it answers while the sweep thread is stuck
 VNA_SHELL_FUNCTION(cmd_crumbs)
 {
-  (void)argc;
-  (void)argv;
+  // "crumbs reboot" / "crumbs dfu": restart from main, since reset waits on the (stuck) sweep thread
+  if (argc == 1 && argv[0][0] == 'r') NVIC_SystemReset();
+  if (argc == 1 && argv[0][0] == 'd') boardDFUEnter();
   shell_printf("line %u age %u ms wait_count %u p_sweep %u sweep_mode %x ready_in %d ticks" VNA_SHELL_NEWLINE_STR,
                crumb_line, (uint32_t)(chVTGetSystemTimeX() - crumb_time) / (CH_CFG_ST_FREQUENCY / 1000),
                wait_count, p_sweep, sweep_mode, (int)(ready_time - chVTGetSystemTimeX()));
