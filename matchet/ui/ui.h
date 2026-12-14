@@ -12,7 +12,7 @@
 typedef enum { ANTENNA_DIPOLE, ANTENNA_VERTICAL, ANTENNA_EFHW, ANTENNA_OTHER, ANTENNA_TYPES } antenna_t;
 #define ANTENNA_PRESETS 32  // room for every preset (tables.h's PRESET_COUNT; the chart test checks it)
 
-typedef enum { SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_TUNE, SCREEN_CHART } screen_t;
+typedef enum { SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_TUNE, SCREEN_CHART, SCREEN_CHECK } screen_t;
 typedef enum { UI_LEFT, UI_RIGHT, UI_PRESS, UI_TOUCH } ui_event_kind_t;
 typedef struct { ui_event_kind_t kind; int x, y; } ui_event_t;  // x, y: a touch, portrait screen pixels
 
@@ -48,6 +48,16 @@ typedef struct {
   unsigned top;            // Charts: the SWR scale's top (3, 5, 10 or 25; 0 before the first sweep)
 } tune_t;
 
+// Antenna Check: a set of bands swept one after another, each summed up as it finishes.
+#define CHECK_BANDS_MAX 10
+enum { CHECK_DIP_IN, CHECK_DIP_BELOW, CHECK_DIP_ABOVE };  // where the sweep's lowest point is
+typedef struct {
+  uint8_t set, count, at;               // which set (check.h), its bands, the one being swept (count: done)
+  uint8_t preset[CHECK_BANDS_MAX];      // the bands, as presets
+  float best[CHECK_BANDS_MAX];          // each band's best SWR inside it (TUNE_NO_READING, TUNE_OFF_SCALE)
+  uint8_t dip[CHECK_BANDS_MAX];         // CHECK_DIP_
+} check_t;
+
 typedef struct {
   screen_t screen;
   unsigned selected;     // the preset, an index into presets[] (tables.h)
@@ -60,6 +70,8 @@ typedef struct {
   tune_t tune;           // the last sweep, for Tune Mode and Charts
   uint8_t antenna[ANTENNA_PRESETS];  // Charts: each preset's antenna type, for the trim in inches
   bool smith;            // Charts: the Smith chart, not the SWR graph
+  uint8_t list_check;    // the preset list: a check row highlighted (check.h's set), not a preset; 0: a preset
+  check_t check;         // Antenna Check
   const nanovna_ops_t *ops;
 } ui_state_t;
 
@@ -68,5 +80,8 @@ void controls_event(ui_state_t *ui, ui_event_t event);
 void controls_draw(const ui_state_t *ui);
 // A sweep finished in Tune Mode or Charts: S11 (re, im) per point, calibrated (NULL or under 2 points: it didn't finish).
 void controls_sweep(ui_state_t *ui, const float (*gamma)[2], unsigned count);
+// The range being swept for the screen shown (Tune, Chart, the check's band): a sweep of another range
+// (the computer's) isn't one of ours. False when nothing is.
+bool controls_sweep_range(const ui_state_t *ui, uint32_t *start, uint32_t *stop);
 
 #endif

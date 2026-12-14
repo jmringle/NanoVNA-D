@@ -7,10 +7,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct { unsigned selected; } preset_list_t;  // an index into presets[] (tables.h)
+// The list: two check rows (check.h's sets), then the presets. `check` is the highlighted check row (its
+// set), or 0 when it's the preset `selected` (an index into presets[], tables.h).
+typedef struct { unsigned selected, check; } preset_list_t;
 
 void draw_preset_list(const preset_list_t *list);
-int preset_list_row_at(unsigned selected, int x, int y);  // the preset under a touch, or -1
+int preset_list_row_at(const preset_list_t *list, int x, int y);  // the row under a touch (0, 1: the checks), or -1
 
 #include "ui.h"
 #include "gfx.h"
@@ -74,6 +76,19 @@ void draw_chart_view(const chart_view_t *before, const chart_view_t *now);  // b
 void draw_chart(const ui_state_t *ui);                                       // the whole screen
 void draw_chart_update(const ui_state_t *ui, chart_view_t *shown, bool on_lcd);  // as draw_tune_update
 int chart_button_at(int x, int y);  // CHART_FOCUS_BACK, _SWITCH or _TYPE, or -1
+
+// Antenna Check. Each row is kept as a few bytes, not text (RAM is short): a row redraws when they change.
+enum { CHECK_ROW_WAITING, CHECK_ROW_SWEEPING, CHECK_ROW_DONE };
+typedef struct { uint8_t state, dip, focused; uint16_t hundredths; } check_row_view_t;  // hundredths: of SWR
+typedef struct {
+  check_row_view_t row[CHECK_BANDS_MAX];
+  uint8_t set, count, focus;
+} check_view_t;
+void check_view(const ui_state_t *ui, check_view_t *out);
+void draw_check_view(const check_view_t *before, const check_view_t *now);  // before NULL: the whole screen
+void draw_check(const ui_state_t *ui);
+void draw_check_update(const ui_state_t *ui, check_view_t *shown, bool on_lcd);  // as draw_chart_update
+int check_touch_at(unsigned count, int x, int y);  // a row, or CHECK_FOCUS_BACK/_AGAIN(count), or -1
 
 void format_mhz(char *out, size_t size, uint32_t hz);  // 6785500 is "6.7855", 108000000 is "108"
 

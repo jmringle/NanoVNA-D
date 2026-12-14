@@ -6,6 +6,7 @@
 #include "../tables.h"
 #include "cal_ranges.h"
 #include "tune.h"
+#include "check.h"
 
 #define ROW_H 24  // the 21 px line plus room for the highlight
 #define TITLE_H 28
@@ -20,29 +21,35 @@ static const struct { int x, y, w; } buttons[8] = {
 };
 
 static unsigned list_rows(void) { return (SCREEN_H - TITLE_H) / ROW_H; }
+#define LIST_CHECKS 2  // the check rows above the presets
 
-// The first preset shown: the list scrolls just enough to keep the selected one on screen.
-static unsigned list_top(unsigned selected) {
-  return selected < list_rows() ? 0 : selected - list_rows() + 1;
+// The first row shown: the list scrolls just enough to keep the highlighted one on screen.
+static unsigned list_top(unsigned row) {
+  return row < list_rows() ? 0 : row - list_rows() + 1;
 }
 
-// The preset list: a title, then one row per preset.
+static unsigned highlighted_row(const preset_list_t *list) {
+  if (list->check == CHECK_HF || list->check == CHECK_VHF) return list->check - 1;
+  return (list->selected < PRESET_COUNT ? list->selected : 0) + LIST_CHECKS;
+}
+
+// The preset list: a title, the two check rows, then one row per preset.
 void draw_preset_list(const preset_list_t *list) {
   gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
   gfx_text(4, 4, "Presets", &font_body, COLOR_WHITE);
-  const unsigned selected = list->selected < PRESET_COUNT ? list->selected : 0;
-  const unsigned top = list_top(selected);
-  for (unsigned i = top; i < PRESET_COUNT && i < top + list_rows(); i++) {
-    int y = TITLE_H + (int)(i - top) * ROW_H;
-    if (i == selected) gfx_fill(0, y, SCREEN_W, ROW_H, COLOR_SELECTED);
-    gfx_text(8, y + (ROW_H - font_body.height) / 2, presets[i].name, &font_body, COLOR_WHITE);
+  const unsigned lit = highlighted_row(list), top = list_top(lit);
+  for (unsigned r = top; r < PRESET_COUNT + LIST_CHECKS && r < top + list_rows(); r++) {
+    int y = TITLE_H + (int)(r - top) * ROW_H;
+    if (r == lit) gfx_fill(0, y, SCREEN_W, ROW_H, COLOR_SELECTED);
+    const char *name = r < LIST_CHECKS ? check_set_title(r + 1) : presets[r - LIST_CHECKS].name;
+    gfx_text(8, y + (ROW_H - font_body.height) / 2, name, &font_body, r < LIST_CHECKS ? COLOR_BAND : COLOR_WHITE);
   }
 }
 
-int preset_list_row_at(unsigned selected, int x, int y) {
+int preset_list_row_at(const preset_list_t *list, int x, int y) {
   if (x < 0 || x >= SCREEN_W || y < TITLE_H || y >= SCREEN_H) return -1;
-  unsigned i = list_top(selected < PRESET_COUNT ? selected : 0) + (unsigned)(y - TITLE_H) / ROW_H;
-  return i < PRESET_COUNT && (unsigned)(y - TITLE_H) / ROW_H < list_rows() ? (int)i : -1;
+  const unsigned shown = (unsigned)(y - TITLE_H) / ROW_H, r = list_top(highlighted_row(list)) + shown;
+  return r < PRESET_COUNT + LIST_CHECKS && shown < list_rows() ? (int)r : -1;
 }
 
 // Text built into a buffer without the C library's printf (it needs a heap the NanoVNA doesn't have).
@@ -343,7 +350,7 @@ void draw_tune_view(const tune_view_t *before, const tune_view_t *now) {
 
 // Scratch for drawing a whole Tune or Chart screen: static, as the NanoVNA's sweep thread has a small stack,
 // and shared, as RAM is short and one screen draws at a time.
-static union { tune_view_t tune; chart_view_t chart; } scratch;
+static union { tune_view_t tune; chart_view_t chart; check_view_t check; } scratch;
 
 void draw_tune(unsigned preset, const tune_t *tune) {
   tune_view(preset, tune, &scratch.tune);
@@ -665,4 +672,78 @@ int chart_button_at(int x, int y) {
   if (on_button(6, x, y)) return CHART_FOCUS_SWITCH;
   if (on_button(7, x, y)) return CHART_FOCUS_TYPE;
   return -1;
+}
+
+// Antenna Check: the title, a row per band, Back and Again.
+#define CHECK_TOP 32
+#define CHECK_ROW_H 24
+
+void check_view(const ui_state_t *ui, check_view_t *v) {
+  const check_t *c = &ui->check;
+  memset(v, 0, sizeof *v);
+  v->set = c->set;
+  v->count = c->count < CHECK_BANDS_MAX ? c->count : CHECK_BANDS_MAX;
+  v->focus = (uint8_t)ui->focus;
+  for (unsigned i = 0; i < v->count; i++) {
+    check_row_view_t *r = &v->row[i];
+    r->focused = ui->focus == i;
+    r->state = i < c->at ? CHECK_ROW_DONE : i == c->at ? CHECK_ROW_SWEEPING : CHECK_ROW_WAITING;
+    if (r->state != CHECK_ROW_DONE) continue;
+    const float best = c->best[i];
+    r->hundredths = best < 1.0f ? 0 : best >= 9.995f ? 65535 : (uint16_t)(best * 100.0f + 0.5f);  // 0: no reading
+    r->dip = c->dip[i];
+  }
+}
+
+static void check_row(const check_view_t *v, unsigned i) {
+  const check_row_view_t *r = &v->row[i];
+  const int y = CHECK_TOP + (int)i * CHECK_ROW_H, ty = y + (CHECK_ROW_H - font_body.height) / 2;
+  gfx_fill(0, y, SCREEN_W, CHECK_ROW_H, r->focused ? COLOR_SELECTED : COLOR_BLACK);
+  unsigned at[CHECK_BANDS_MAX];
+  check_set(v->set, at);
+  gfx_text(8, ty, presets[at[i]].name, &font_body, COLOR_WHITE);
+  if (r->state == CHECK_ROW_WAITING) { gfx_text(72, ty, "...", &font_body, COLOR_WHITE); return; }
+  if (r->state == CHECK_ROW_SWEEPING) { gfx_text(72, ty, "Sweeping", &font_body, COLOR_WHITE); return; }
+  if (r->hundredths == 0) { gfx_text(72, ty, "No reading", &font_body, COLOR_NOTICE); return; }
+  char value[8];
+  const float swr = r->hundredths == 65535 ? TUNE_OFF_SCALE : (float)r->hundredths / 100.0f;
+  format_swr(value, sizeof value, swr);
+  gfx_text(72, ty, value, &font_body, swr < 1.5f ? COLOR_GOOD : swr <= 3.0f ? COLOR_OK : COLOR_POOR);
+  if (r->dip == CHECK_DIP_BELOW) gfx_text(128, ty, "dip below", &font_body, COLOR_NOTICE);
+  if (r->dip == CHECK_DIP_ABOVE) gfx_text(128, ty, "dip above", &font_body, COLOR_NOTICE);
+}
+
+static void check_buttons(const check_view_t *v) {
+  button(0, "Back", v->focus == CHECK_FOCUS_BACK(v->count));
+  button(1, "Again", v->focus == CHECK_FOCUS_AGAIN(v->count));
+}
+
+void draw_check_view(const check_view_t *before, const check_view_t *now) {
+  if (before && (before->set != now->set || before->count != now->count)) before = NULL;
+  if (!before) {
+    gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+    gfx_text(4, 4, check_set_title(now->set), &font_body, COLOR_WHITE);
+  }
+  for (unsigned i = 0; i < now->count; i++)
+    if (!before || memcmp(&before->row[i], &now->row[i], sizeof now->row[i]) != 0) check_row(now, i);
+  if (!before || before->focus != now->focus) check_buttons(now);
+}
+
+void draw_check(const ui_state_t *ui) {
+  check_view(ui, &scratch.check);
+  draw_check_view(NULL, &scratch.check);
+}
+
+void draw_check_update(const ui_state_t *ui, check_view_t *shown, bool on_lcd) {
+  check_view(ui, &scratch.check);
+  draw_check_view(on_lcd ? shown : NULL, &scratch.check);
+  *shown = scratch.check;
+}
+
+int check_touch_at(unsigned count, int x, int y) {
+  if (on_button(0, x, y)) return CHECK_FOCUS_BACK(count);
+  if (on_button(1, x, y)) return CHECK_FOCUS_AGAIN(count);
+  if (x < 0 || x >= SCREEN_W || y < CHECK_TOP) return -1;
+  const unsigned i = (unsigned)(y - CHECK_TOP) / CHECK_ROW_H;
+  return i < count ? (int)i : -1;
 }

@@ -56,7 +56,7 @@ static bool redraw = true;
 // Tune Mode redraws only the lines that changed (a whole-screen redraw after each sweep flashes): what's
 // on the LCD, while it's Tune Mode's and nothing has drawn over it.
 // Charts do the same with the trace. One screen at a time, so they share the memory.
-static union { tune_view_t tune; chart_view_t chart; } shown;
+static union { tune_view_t tune; chart_view_t chart; check_view_t check; } shown;
 static bool view_on_lcd;  // shown.<screen> is what's on the LCD
 
 static void redraw_all(void) { redraw = true; view_on_lcd = false; }
@@ -373,13 +373,14 @@ static void tune_sweep(uint32_t start, uint32_t stop) {
 
 static const nanovna_ops_t ops = {.tune = tune_sweep};  // calibration: not yet (measure, save, cancel)
 
-// A sweep finished (main.c asks for REDRAW_PLOT): in Tune Mode or Charts, its S11 per point (measured[0], already
-// calibrated) goes to the controls, which work out SWR and impedance (ui/tune.c, tested on the PC).
+// A sweep finished (main.c asks for REDRAW_PLOT): in Tune Mode, Charts or Antenna Check, its S11 per point
+// (measured[0], already calibrated) goes to the controls, which work out SWR (ui/tune.c, tested on the PC).
+// The check asks for its next band from in here: the skip covers that change too.
 void matchet_sweep_done(void) {
-  if (state.screen != SCREEN_TUNE && state.screen != SCREEN_CHART) return;
+  uint32_t start, stop;
+  if (!controls_sweep_range(&state, &start, &stop)) return;  // not a sweeping screen
   if (skip_next_sweep) { skip_next_sweep = false; return; }
-  const preset_t *p = &presets[state.selected < PRESET_COUNT ? state.selected : 0];
-  if (frequency0 != p->start || frequency1 != p->stop) return;  // another range (the computer's scan)
+  if (frequency0 != start || frequency1 != stop) return;  // another range (the computer's scan)
   controls_sweep(&state, (const float (*)[2])measured[0], sweep_points);
   redraw = true;
 }
@@ -408,6 +409,8 @@ void draw_all(void) {
     draw_tune_update(state.selected, &state.tune, &shown.tune, view_on_lcd);
   } else if (state.screen == SCREEN_CHART) {
     draw_chart_update(&state, &shown.chart, view_on_lcd);
+  } else if (state.screen == SCREEN_CHECK) {
+    draw_check_update(&state, &shown.check, view_on_lcd);
   } else {
     controls_draw(&state);
     view_on_lcd = false;

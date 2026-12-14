@@ -4,6 +4,7 @@
 #include "screens.h"
 #include "cal_ranges.h"
 #include "tune.h"
+#include "check.h"
 #include "../tables.h"
 
 void controls_init(ui_state_t *ui, const nanovna_ops_t *ops) {
@@ -17,14 +18,31 @@ static void move(unsigned *focus, ui_event_kind_t kind, unsigned last) {
 
 static void show_detail(ui_state_t *ui) { ui->screen = SCREEN_PRESET_DETAIL; ui->focus = BUTTON_BACK; }
 
+// The list's rows: Check HF bands, Check VHF/UHF, then the presets. The jog goes up from the first
+// preset to the check rows.
+static unsigned list_row(const ui_state_t *ui) { return ui->list_check ? ui->list_check - 1u : ui->selected + 2u; }
+static void set_list_row(ui_state_t *ui, unsigned row) {
+  if (row < 2) { ui->list_check = (uint8_t)(row + 1); return; }
+  ui->list_check = 0;
+  ui->selected = row - 2;
+}
+
+static void start_check(ui_state_t *ui, unsigned set);
+
 static void on_list(ui_state_t *ui, ui_event_t e) {
-  if (e.kind == UI_LEFT || e.kind == UI_RIGHT) move(&ui->selected, e.kind, PRESET_COUNT - 1);
-  if (e.kind == UI_TOUCH) {
-    int row = preset_list_row_at(ui->selected, e.x, e.y);
-    if (row < 0) return;
-    ui->selected = (unsigned)row;
+  if (e.kind == UI_LEFT || e.kind == UI_RIGHT) {
+    unsigned row = list_row(ui);
+    move(&row, e.kind, PRESET_COUNT + 1);
+    set_list_row(ui, row);
   }
-  if (e.kind == UI_PRESS || e.kind == UI_TOUCH) show_detail(ui);
+  if (e.kind == UI_TOUCH) {
+    int row = preset_list_row_at(&(preset_list_t){.selected = ui->selected, .check = ui->list_check}, e.x, e.y);
+    if (row < 0) return;
+    set_list_row(ui, (unsigned)row);
+  }
+  if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
+  if (ui->list_check) start_check(ui, ui->list_check);
+  else show_detail(ui);
 }
 
 static bool can_tune(const ui_state_t *ui) { return ui->ops && ui->ops->tune; }
@@ -118,9 +136,81 @@ static void on_chart(ui_state_t *ui, ui_event_t e) {
   }
 }
 
+// Antenna Check: sweep each band of the set in turn (one finished sweep each), then stay on the last.
+static void sweep_check_band(ui_state_t *ui) {
+  const preset_t *p = &presets[ui->check.preset[ui->check.at]];
+  ui->ops->tune(p->start, p->stop);
+}
+
+static void start_check(ui_state_t *ui, unsigned set) {
+  unsigned at[CHECK_BANDS_MAX];
+  check_t *c = &ui->check;
+  c->set = (uint8_t)set;
+  c->count = (uint8_t)check_set(set, at);
+  c->at = 0;
+  for (unsigned i = 0; i < c->count; i++) c->preset[i] = (uint8_t)at[i];
+  ui->screen = SCREEN_CHECK;
+  ui->focus = CHECK_FOCUS_BACK(c->count);
+  if (c->count) sweep_check_band(ui);
+}
+
+// A band's verdict from its finished sweep: the best SWR inside it, and where the sweep's lowest point is.
+static void check_band_done(ui_state_t *ui, const float (*gamma)[2], unsigned count) {
+  check_t *c = &ui->check;
+  const preset_t *p = &presets[c->preset[c->at]];
+  uint32_t from, to;
+  tune_graph_range(p->start, p->stop, p->low, p->high, &from, &to);
+  float best = TUNE_NO_READING;
+  for (unsigned i = 0; i < count; i++) {
+    const uint32_t hz = tune_hz(p->start, p->stop, count, i);
+    const float swr = tune_swr(gamma[i]);
+    if (hz >= from && hz <= to && swr >= 1.0f && (best < 1.0f || swr < best)) best = swr;
+  }
+  c->best[c->at] = best;
+  const dip_t dip = tune_dip(gamma, count);
+  // Where the dip is, only when the band isn't already good: under 1.5 there's nothing to trim.
+  const dip_side_t side = dip.found && dip.swr < 9.995f && best >= 1.5f ? tune_side(tune_hz(p->start, p->stop, count, dip.index), p->low, p->high) : DIP_IN;
+  c->dip[c->at] = (uint8_t)(side == DIP_BELOW ? CHECK_DIP_BELOW : side == DIP_ABOVE ? CHECK_DIP_ABOVE : CHECK_DIP_IN);
+  c->at++;
+  if (c->at < c->count) sweep_check_band(ui);
+}
+
+// The check: the jog over its rows, Back and Again; a finished row opens its band's Chart.
+static void on_check(ui_state_t *ui, ui_event_t e) {
+  check_t *c = &ui->check;
+  if (e.kind == UI_LEFT || e.kind == UI_RIGHT) { move(&ui->focus, e.kind, CHECK_FOCUS_AGAIN(c->count)); return; }
+  if (e.kind == UI_TOUCH) {
+    int at = check_touch_at(c->count, e.x, e.y);
+    if (at < 0) return;
+    ui->focus = (unsigned)at;
+  }
+  if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
+  if (ui->focus == CHECK_FOCUS_BACK(c->count)) { ui->screen = SCREEN_PRESETS; ui->list_check = c->set; return; }
+  if (ui->focus == CHECK_FOCUS_AGAIN(c->count)) { start_check(ui, c->set); return; }
+  if (ui->focus >= c->at) return;  // not swept yet
+  ui->selected = c->preset[ui->focus];
+  ui->list_check = 0;
+  start_sweeping(ui, SCREEN_CHART);
+}
+
+bool controls_sweep_range(const ui_state_t *ui, uint32_t *start, uint32_t *stop) {
+  const preset_t *p;
+  if (ui->screen == SCREEN_TUNE || ui->screen == SCREEN_CHART) p = &presets[ui->selected < PRESET_COUNT ? ui->selected : 0];
+  else if (ui->screen == SCREEN_CHECK && ui->check.at < ui->check.count) p = &presets[ui->check.preset[ui->check.at]];
+  else if (ui->screen == SCREEN_CHECK && ui->check.count) p = &presets[ui->check.preset[ui->check.count - 1]];  // stays on the last
+  else return false;
+  *start = p->start;
+  *stop = p->stop;
+  return true;
+}
+
 void controls_sweep(ui_state_t *ui, const float (*gamma)[2], unsigned count) {
-  const bool sweeping = ui->screen == SCREEN_TUNE || ui->screen == SCREEN_CHART;
-  if (!sweeping || gamma == NULL || count < 2) return;  // not sweeping, or the sweep didn't finish
+  if (gamma == NULL || count < 2) return;  // the sweep didn't finish
+  if (ui->screen == SCREEN_CHECK) {
+    if (ui->check.at < ui->check.count) check_band_done(ui, gamma, count);
+    return;
+  }
+  if (ui->screen != SCREEN_TUNE && ui->screen != SCREEN_CHART) return;  // not sweeping
   if (count > TUNE_POINTS) count = TUNE_POINTS;
   const bool first = ui->tune.count == 0;
   for (unsigned i = 0; i < count; i++) { ui->tune.gamma[i][0] = gamma[i][0]; ui->tune.gamma[i][1] = gamma[i][1]; }
@@ -192,7 +282,8 @@ static void on_done(ui_state_t *ui, ui_event_t e) {
 void controls_event(ui_state_t *ui, ui_event_t e) {
   if (ui->selected >= PRESET_COUNT) ui->selected = 0;
   const bool wizard = ui->screen == SCREEN_CAL_RANGE || ui->screen == SCREEN_CAL_STEP || ui->screen == SCREEN_CAL_DONE;
-  if ((wizard && !can_calibrate(ui)) || ((ui->screen == SCREEN_TUNE || ui->screen == SCREEN_CHART) && !can_tune(ui))) { show_detail(ui); return; }
+  const bool sweeps = ui->screen == SCREEN_TUNE || ui->screen == SCREEN_CHART || ui->screen == SCREEN_CHECK;
+  if ((wizard && !can_calibrate(ui)) || (sweeps && !can_tune(ui))) { show_detail(ui); return; }
   switch (ui->screen) {
     case SCREEN_PRESETS:       on_list(ui, e); break;
     case SCREEN_PRESET_DETAIL: on_detail(ui, e); break;
@@ -201,17 +292,19 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
     case SCREEN_CAL_DONE:      on_done(ui, e); break;
     case SCREEN_TUNE:          on_tune(ui, e); break;
     case SCREEN_CHART:         on_chart(ui, e); break;
+    case SCREEN_CHECK:         on_check(ui, e); break;
   }
 }
 
 void controls_draw(const ui_state_t *ui) {
   switch (ui->screen) {
-    case SCREEN_PRESETS:       draw_preset_list(&(preset_list_t){.selected = ui->selected}); break;
+    case SCREEN_PRESETS:       draw_preset_list(&(preset_list_t){.selected = ui->selected, .check = ui->list_check}); break;
     case SCREEN_PRESET_DETAIL: draw_preset_detail(ui->selected, ui->focus, can_tune(ui), can_calibrate(ui)); break;
     case SCREEN_CAL_RANGE:     draw_cal_range(ui->selected, ui->focus); break;
     case SCREEN_CAL_STEP:      draw_cal_step(ui->range, ui->selected, ui->standard, ui->verdict, ui->focus); break;
     case SCREEN_CAL_DONE:      draw_cal_done(ui->range, ui->selected, ui->saved); break;
     case SCREEN_TUNE:          draw_tune(ui->selected, &ui->tune); break;
     case SCREEN_CHART:         draw_chart(ui); break;
+    case SCREEN_CHECK:         draw_check(ui); break;
   }
 }

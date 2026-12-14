@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "../sim/sim.h"
+#include "../ui/check.h"
 #include "../ui/ui.h"
 #include "../tables.h"
 
@@ -37,7 +38,9 @@ static void the_jog_moves_the_selection_and_stops_at_the_ends(void) {
   ui_state_t ui = fresh();
   CHECK(ui.screen == SCREEN_PRESETS && ui.selected == 0, "starts on the preset list, first preset");
   controls_event(&ui, jog(UI_LEFT));
-  CHECK(ui.selected == 0, "left at the top stays at the top");
+  CHECK(ui.list_check == CHECK_VHF, "left from the first preset: the check rows above it (test_check.c)");
+  controls_event(&ui, jog(UI_RIGHT));
+  CHECK(ui.list_check == 0 && ui.selected == 0, "and right: the first preset again");
   controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_RIGHT));
   CHECK(ui.selected == 2, "right twice: the third preset, got %u", ui.selected);
@@ -70,11 +73,11 @@ static void touch_does_what_the_jog_does(void) {
   ui_state_t ui = fresh();
   sim_clear();
   controls_draw(&ui);
-  const sim_text_t *row = drawn("2m");
-  CHECK(row != NULL, "2m is on the first page");
+  const sim_text_t *row = drawn("20m");
+  CHECK(row != NULL, "20m is on the first page");
   if (!row) return;
   controls_event(&ui, touch(row->x + 2, row->y + 2));  // a tap on the row: select it and open it
-  CHECK(ui.screen == SCREEN_PRESET_DETAIL && strcmp(presets[ui.selected].name, "2m") == 0, "the tap opened 2m");
+  CHECK(ui.screen == SCREEN_PRESET_DETAIL && strcmp(presets[ui.selected].name, "20m") == 0, "the tap opened 20m");
   sim_clear();
   controls_draw(&ui);
   const sim_text_t *back = drawn("Back");
@@ -83,7 +86,7 @@ static void touch_does_what_the_jog_does(void) {
   controls_event(&ui, touch(SCREEN_W - 1, SCREEN_H / 2));  // nowhere in particular
   CHECK(ui.screen == SCREEN_PRESET_DETAIL, "a tap on nothing does nothing");
   controls_event(&ui, touch(back->x + 2, back->y + 2));
-  CHECK(ui.screen == SCREEN_PRESETS && strcmp(presets[ui.selected].name, "2m") == 0, "Back by touch");
+  CHECK(ui.screen == SCREEN_PRESETS && strcmp(presets[ui.selected].name, "20m") == 0, "Back by touch");
   controls_event(&ui, touch(-5, 400));  // off the screen (a touch panel can report it)
   CHECK(ui.screen == SCREEN_PRESETS, "a tap off the screen does nothing");
 }

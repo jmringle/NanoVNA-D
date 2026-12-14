@@ -2,6 +2,7 @@
  * runs off the screen. Usage: sim <output folder>   (make -C matchet sim) */
 #include <stdio.h>
 #include "sim.h"
+#include "../ui/check.h"
 #include "../ui/ui.h"
 #include "../tables.h"
 #include "../ui/cal_ranges.h"
@@ -138,6 +139,38 @@ static unsigned chart(unsigned preset, const char *folder) {
   return shots;
 }
 
+// Antenna Check for one set: the list with its row lit, waiting, each band's verdict as it comes in (good,
+// OK, dip below, dip above, nothing attached, no reading, in turn), then each row and button focused.
+static unsigned check(unsigned set, const char *folder) {
+  ui_state_t ui;
+  char name[64];
+  float g[TUNE_POINTS][2];
+  unsigned shots = 0;
+  controls_init(&ui, &sim_ops);
+  controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
+  if (set == CHECK_HF) controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
+  snprintf(name, sizeof name, "check-%u-list", set); shot(&ui, folder, name); shots++;
+  press(&ui);
+  snprintf(name, sizeof name, "check-%u-waiting", set); shot(&ui, folder, name); shots++;
+  for (unsigned b = 0; b < ui.check.count; b++) {
+    const unsigned kind = b % 6;
+    for (unsigned i = 0; i < TUNE_POINTS; i++) {
+      const float ramp = 1.1f + 0.05f * (float)(kind == 2 ? i : TUNE_POINTS - 1 - i);
+      const float s = kind == 0 ? 1.2f : kind == 1 ? 2.2f : kind < 4 ? ramp : kind == 4 ? 1.0e9f : 0.0f / 0.0f;
+      g[i][0] = kind == 4 ? 1.0f : (s - 1.0f) / (s + 1.0f);
+      g[i][1] = 0.0f;
+    }
+    controls_sweep(&ui, (const float (*)[2])g, TUNE_POINTS);
+    snprintf(name, sizeof name, "check-%u-band-%02u", set, b); shot(&ui, folder, name); shots++;
+  }
+  for (unsigned i = 0; i < ui.check.count + 2u; i++) controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
+  for (unsigned f = 0; f < ui.check.count + 2u; f++) {
+    snprintf(name, sizeof name, "check-%u-focus-%02u", set, f); shot(&ui, folder, name); shots++;
+    right(&ui);
+  }
+  return shots;
+}
+
 // Every path so far, with the jog alone: down the list, opening each preset and coming back.
 int main(int argc, char **argv) {
   if (argc != 2) { fprintf(stderr, "usage: sim <output folder>\n"); return 2; }
@@ -158,6 +191,7 @@ int main(int argc, char **argv) {
   for (unsigned i = 0; i < PRESET_COUNT; i++) screens += wizard(i, argv[1], i != 0);
   for (unsigned i = 0; i < PRESET_COUNT; i++) screens += tune(i, argv[1]);
   for (unsigned i = 0; i < PRESET_COUNT; i++) screens += chart(i, argv[1]);  // 160m: a failed save
+  screens += check(CHECK_HF, argv[1]) + check(CHECK_VHF, argv[1]);
   printf("%s: %u screens\n", failures ? "FAILED" : "ok", screens);
   return failures ? 1 : 0;
 }
