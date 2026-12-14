@@ -121,6 +121,11 @@ static void transform_domain(uint16_t ch_mask);
 uint8_t sweep_mode = SWEEP_ENABLE;
 // current sweep point (used for continue sweep if user break)
 static uint16_t p_sweep = 0;
+// debug-gcc13-freeze: where the sweep thread last was (line, time), read by the crumbs command
+volatile uint16_t crumb_line = 0;
+volatile systime_t crumb_time = 0;
+volatile uint16_t irq_count[48];
+#define CRUMB() {crumb_line = __LINE__; crumb_time = chVTGetSystemTimeX();}
 // Sweep measured data
 float measured[2][SWEEP_POINTS_MAX][2];
 
@@ -227,6 +232,7 @@ static THD_FUNCTION(Thread1, arg)
 {
   (void)arg;
   chRegSetThreadName("sweep");
+  CRUMB();
 #ifdef __FLIP_DISPLAY__
   if(VNA_MODE(VNA_MODE_FLIP_DISPLAY))
     lcd_set_flip(true);
@@ -234,14 +240,19 @@ static THD_FUNCTION(Thread1, arg)
 /*
  * UI (menu, touch, buttons) and plot initialize
  */
+  CRUMB();
   ui_init();
+  CRUMB();
   //Initialize graph plotting
   plot_init();
+  CRUMB();
   while (1) {
+    CRUMB();
     bool completed = false;
     uint16_t mask = get_sweep_mask();
     if (sweep_mode&(SWEEP_ENABLE|SWEEP_ONCE)) {
       completed = sweep(true, mask);
+      CRUMB();
       sweep_mode&=~SWEEP_ONCE;
     } else {
       __WFI();
@@ -254,7 +265,9 @@ static THD_FUNCTION(Thread1, arg)
     }
     // Process UI inputs
     sweep_mode|= SWEEP_UI_MODE;
+    CRUMB();
     ui_process();
+    CRUMB();
     sweep_mode&=~SWEEP_UI_MODE;
     // Process collected data, calculate trace coordinates and plot only if scan completed
     if (completed) {
@@ -1149,15 +1162,18 @@ static bool sweep(bool break_on_operation, uint16_t mask)
   int interpolation_idx;
 
   for (; p_sweep < sweep_points; p_sweep++) {
+    CRUMB();
     freq_t frequency = getFrequency(p_sweep);
     // Need made measure - set frequency
     if (mask & (SWEEP_CH0_MEASURE|SWEEP_CH1_MEASURE)) {
       delay = set_frequency(frequency);
+      CRUMB();
       interpolation_idx = mask & SWEEP_USE_INTERPOLATION ? -1 : p_sweep;
     }
     // CH0:REFLECTION, reset and begin measure
     if (mask & SWEEP_CH0_MEASURE) {
       tlv320aic3204_select(0);
+      CRUMB();
       DSP_START(delay+st_delay);
       delay = DELAY_CHANNEL_CHANGE;
       // Get calibration data
@@ -1166,7 +1182,9 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       //================================================
       // Place some code thats need execute while delay
       //================================================
+      CRUMB();
       DSP_WAIT;
+      CRUMB();
       (*sample_func)(&data[0]);             // calculate reflection coefficient
       if (mask & SWEEP_APPLY_CALIBRATION)   // Apply calibration
         apply_CH0_error_term(data, c_data);
@@ -1174,6 +1192,7 @@ static bool sweep(bool break_on_operation, uint16_t mask)
     // CH1:TRANSMISSION, reset and begin measure
     if (mask & SWEEP_CH1_MEASURE) {
       tlv320aic3204_select(1);
+      CRUMB();
       DSP_START(delay+st_delay);
       // Get calibration data, only if not do this in 0 channel wait
       if ((mask & SWEEP_APPLY_CALIBRATION) && !(mask & SWEEP_CH0_MEASURE))
@@ -1181,7 +1200,9 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       //================================================
       // Place some code thats need execute while delay
       //================================================
+      CRUMB();
       DSP_WAIT;
+      CRUMB();
       (*sample_func)(&data[2]);              // Measure transmission coefficient
       if (mask & SWEEP_APPLY_CALIBRATION)    // Apply calibration
         apply_CH1_error_term(data, c_data);
@@ -2690,6 +2711,20 @@ VNA_SHELL_FUNCTION(cmd_lcd){
 }
 #endif
 
+// debug-gcc13-freeze: runs in the shell (main) thread, so it answers while the sweep thread is stuck
+VNA_SHELL_FUNCTION(cmd_crumbs)
+{
+  (void)argc;
+  (void)argv;
+  shell_printf("line %u age %u ms wait_count %u p_sweep %u sweep_mode %x ready_in %d ticks" VNA_SHELL_NEWLINE_STR,
+               crumb_line, (uint32_t)(chVTGetSystemTimeX() - crumb_time) / (CH_CFG_ST_FREQUENCY / 1000),
+               wait_count, p_sweep, sweep_mode, (int)(ready_time - chVTGetSystemTimeX()));
+  shell_printf("irqs since last crumbs:");
+  for (int i = 0; i < 48; i++)
+    if (irq_count[i]) { shell_printf(" %d=%u", i, irq_count[i]); irq_count[i] = 0; }
+  shell_printf(VNA_SHELL_NEWLINE_STR);
+}
+
 #ifdef ENABLE_THREADS_COMMAND
 #if CH_CFG_USE_REGISTRY == FALSE
 #error "Threads Requite enabled CH_CFG_USE_REGISTRY in chconf.h"
@@ -3010,6 +3045,7 @@ static const VNAShellCommand commands[] =
 #endif
 #ifdef ENABLE_THREADS_COMMAND
     {"threads"     , cmd_threads     , 0},
+    {"crumbs"      , cmd_crumbs      , 0},
 #endif
 #ifdef ENABLE_SI5351_TIMINGS
     {"t"           , cmd_si5351time  , CMD_WAIT_MUTEX},

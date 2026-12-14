@@ -455,7 +455,11 @@
  * @brief   ISR enter hook.
  */
 #define CH_CFG_IRQ_PROLOGUE_HOOK() {                                        \
-  /* IRQ prologue code here.*/                                              \
+  /* debug-gcc13-freeze: count interrupts by vector (main.c crumbs).*/      \
+  extern volatile uint16_t irq_count[48];                                   \
+  uint32_t ipsr_;                                                           \
+  __asm volatile ("mrs %0, ipsr" : "=r" (ipsr_));                           \
+  irq_count[ipsr_ & 0x3F]++;                                                \
 }
 
 /**
