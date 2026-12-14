@@ -1,0 +1,47 @@
+name: stack-usage
+# Temporary investigation: the Ubuntu GCC 13 build of v1.2.46 freezes a NanoVNA-H about 1 start in
+# 10 (silent after `info`); the Arm GCC 8 build doesn't. The shell thread's stack is only 442 bytes
+# (main.c waThread2, "cmd_* max stack size + alpha"), so this saves both compilers' -fstack-usage
+# reports to compare. Runs only when this file changes; remove it once the question is answered.
+on:
+  push:
+    paths: [.github/workflows/stack-usage.yml]
+permissions:
+  contents: read
+jobs:
+  build-h:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        gcc: [arm-8-2018-q4, ubuntu-13]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Arm GCC 8-2018-q4 (pinned, as in firmware.yml)
+        if: matrix.gcc == 'arm-8-2018-q4'
+        run: |
+          curl -fsSL -o gcc.tar.bz2 https://developer.arm.com/-/media/Files/downloads/gnu-rm/8-2018q4/gcc-arm-none-eabi-8-2018-q4-major-linux.tar.bz2
+          echo "fb31fbdfe08406ece43eef5df623c0b2deb8b53e405e2c878300f7a1f303ee52  gcc.tar.bz2" | sha256sum -c
+          tar xjf gcc.tar.bz2 -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gcc-arm-none-eabi-8-2018-q4-major/bin" >> "$GITHUB_PATH"
+      - name: Ubuntu's GCC 13 (the build that froze)
+        if: matrix.gcc == 'ubuntu-13'
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
+      - run: arm-none-eabi-gcc --version | head -1
+      - run: make TARGET=F072 -j"$(nproc)"
+        env:
+          SOURCE_DATE_EPOCH: "1755463033"
+      - name: Collect stack usage
+        run: |
+          find build -name '*.su' -exec cat {} + | sort -t$'\t' -k2 -n -r > stack-usage-${{ matrix.gcc }}.txt
+          echo "Largest frames:"; head -25 stack-usage-${{ matrix.gcc }}.txt
+          sha256sum build/H.bin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stack-usage-${{ matrix.gcc }}
+          path: |
+            stack-usage-${{ matrix.gcc }}.txt
+            build/H.elf
+            build/H.bin
