@@ -34,7 +34,6 @@
 
 #define VNA_ADC     ADC1
 
-extern volatile uint16_t crumb_line;  // debug-gcc13-freeze (main.c)
 void adc_init(void)
 {
   rccEnableADC1(FALSE);
@@ -47,17 +46,13 @@ void adc_init(void)
   /* Calibration procedure.*/
   if (VNA_ADC->CR & ADC_CR_ADEN) {
     VNA_ADC->CR |= ADC_CR_ADDIS;        // Disable ADC
-    crumb_line = 9001;
     while (VNA_ADC->CR & ADC_CR_ADDIS); // Wait completion
   }
 
   VNA_ADC->CR |= ADC_CR_ADCAL;
-  crumb_line = 9002;
   while (VNA_ADC->CR & ADC_CR_ADCAL);
   VNA_ADC->CR |= ADC_CR_ADEN;                  // Enable ADC
-  crumb_line = 9003;
   while (!(VNA_ADC->ISR & ADC_ISR_ADRDY));
-  crumb_line = 9004;
   // VBATEN enables resiter devider circuit. It consume vbat power.
   ADC->CCR = ADC_CCR_VREFEN | ADC_CCR_VBATEN;
 }
