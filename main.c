@@ -63,7 +63,7 @@ static volatile vna_shellcmd_t  shell_function = 0;
 
 #define ENABLED_DUMP_COMMAND
 // Allow get threads debug info
-//#define ENABLE_THREADS_COMMAND
+#define ENABLE_THREADS_COMMAND
 // Enable vbat_offset command, allow change battery voltage correction in config
 #define ENABLE_VBAT_OFFSET_COMMAND
 // Info about NanoVNA, need fore soft
@@ -79,7 +79,7 @@ static volatile vna_shellcmd_t  shell_function = 0;
 // Enable LCD command for send data to LCD screen, used for debug
 //#define ENABLE_LCD_COMMAND
 // Enable output debug data on screen on hard fault
-//#define ENABLE_HARD_FAULT_HANDLER_DEBUG
+#define ENABLE_HARD_FAULT_HANDLER_DEBUG
 // Enable test command, used for debug
 //#define ENABLE_TEST_COMMAND
 // Enable stat command, used for debug
@@ -3423,6 +3423,14 @@ int main(void)
 
 /* The prototype shows it is a naked function - in effect this is just an
 assembly function. */
+// debug-gcc13-freeze: called by CH_CFG_SYSTEM_HALT_HOOK (chconf.h) with the halt reason
+void debug_halt(const char *why)
+{
+  lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
+  lcd_drawstring(20, 20, "ChibiOS halt:");
+  lcd_drawstring(20, 20 + FONT_STR_HEIGHT, why ? why : "(no reason)");
+}
+
 void HardFault_Handler(void);
 
 void hard_fault_handler_c(uint32_t *sp) __attribute__((naked));

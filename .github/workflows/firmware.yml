@@ -12,15 +12,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # the Makefile names the build from `git describe --tags`
-      # Arm's GCC 8-2018-q4, the toolchain NanoVNA-D's README links and its old CircleCI build used (8.2).
-      # Ubuntu's GCC 13 built a v1.2.46 that froze a real NanoVNA-H (blank screen, serial dead) while
-      # DiSlord's official v1.2.46 file ran fine. The SHA-256 was taken from Arm's download on 2026-12-13.
-      - name: ARM compiler (Arm GNU Toolchain 8-2018-q4, pinned)
-        run: |
-          curl -fsSL -o gcc.tar.bz2 https://developer.arm.com/-/media/Files/downloads/gnu-rm/8-2018q4/gcc-arm-none-eabi-8-2018-q4-major-linux.tar.bz2
-          echo "fb31fbdfe08406ece43eef5df623c0b2deb8b53e405e2c878300f7a1f303ee52  gcc.tar.bz2" | sha256sum -c
-          tar xjf gcc.tar.bz2 -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/gcc-arm-none-eabi-8-2018-q4-major/bin" >> "$GITHUB_PATH"
+      # debug-gcc13-freeze branch: build with Ubuntu's GCC 13, the compiler whose v1.2.46 freezes
+      # about 1 start in 10, with crash/halt details on screen and the threads command turned on.
+      - name: ARM compiler (Ubuntu's GCC 13, the one that freezes)
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
       - run: arm-none-eabi-gcc --version | head -1
       # A fixed build time (DiSlord's v1.2.46: "Aug 17 2025 20:37:13") makes the build repeatable, so
       # its SHA-256 can be compared with the official file's below.
@@ -50,3 +45,4 @@ jobs:
           path: |
             build/H.bin
             build/H.bin.sha256
+            build/H.elf

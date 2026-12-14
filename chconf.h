@@ -147,7 +147,7 @@
  *
  * @note    The default is @p TRUE.
  */
-#define CH_CFG_USE_REGISTRY                 FALSE
+#define CH_CFG_USE_REGISTRY                 TRUE  // debug-gcc13-freeze: for the threads command
 
 /**
  * @brief   Threads synchronization APIs.
@@ -506,7 +506,9 @@
  *          the system is halted.
  */
 #define CH_CFG_SYSTEM_HALT_HOOK(reason) {                                   \
-  /* System halt code here.*/                                               \
+  /* debug-gcc13-freeze: show why ChibiOS halted (main.c debug_halt).*/     \
+  extern void debug_halt(const char *why);                                  \
+  debug_halt(reason);                                                       \
 }
 
 /**
