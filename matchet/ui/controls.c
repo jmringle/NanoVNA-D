@@ -84,7 +84,7 @@ static void on_tune(ui_state_t *ui, ui_event_t e) {
 
 // Charts: the jog moves the cursor, within the band (the SWR graph is the band), until a press moves the
 // focus to the buttons (Back, the switch, the antenna type), where left and right pick one and press acts.
-// Switching charts gives the jog back to the cursor.
+// Left past Back, or switching charts, gives the jog back to the cursor.
 static void on_chart(ui_state_t *ui, ui_event_t e) {
   if (e.kind == UI_TOUCH) {
     int b = chart_button_at(e.x, e.y);
@@ -93,7 +93,7 @@ static void on_chart(ui_state_t *ui, ui_event_t e) {
   }
   if (e.kind == UI_LEFT || e.kind == UI_RIGHT) {
     if (ui->focus != CHART_FOCUS_CURSOR) {  // Back, the switch, the type
-      if (e.kind == UI_LEFT && ui->focus > CHART_FOCUS_BACK) ui->focus--;
+      if (e.kind == UI_LEFT) ui->focus--;  // left past Back: the cursor again
       if (e.kind == UI_RIGHT && ui->focus < CHART_FOCUS_TYPE) ui->focus++;
       return;
     }

@@ -444,6 +444,18 @@ static void switching_and_leaving_with_the_jog_or_touch(void) {
   controls_event(&ui, jog(UI_RIGHT));  // Smith -> the type
   controls_event(&ui, jog(UI_RIGHT));  // past the last button: stays
   CHECK(ui.focus == CHART_FOCUS_TYPE, "the type is the last button");
+  // Back to the cursor: left past Back (found on the NanoVNA: after picking a type there was no way back).
+  controls_event(&ui, jog(UI_PRESS));  // cycle the type: stays on it
+  controls_event(&ui, jog(UI_LEFT));
+  controls_event(&ui, jog(UI_LEFT));
+  controls_event(&ui, jog(UI_LEFT));   // past Back: the cursor
+  CHECK(ui.focus == CHART_FOCUS_CURSOR, "left past Back: the cursor again");
+  controls_event(&ui, jog(UI_LEFT));
+  CHECK(ui.tune.cursor == cursor - 1, "and the jog moves it");
+  cursor = ui.tune.cursor;
+  controls_event(&ui, jog(UI_PRESS));  // the buttons again: Back
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_LEFT));
   controls_event(&ui, jog(UI_PRESS));
   CHECK(shown(&ui, "SWR") != NULL && shown(&ui, "Smith") == NULL, "Smith: the button switches back");
