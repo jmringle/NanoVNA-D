@@ -57,7 +57,7 @@ static bool redraw = true;
 // on the LCD, while it's Tune Mode's and nothing has drawn over it.
 // Charts do the same with the trace. One screen at a time, so they share the memory.
 static union { tune_view_t tune; chart_view_t chart; check_view_t check; transformer_view_t transformer;
-                cable_view_t cable; } shown;
+                cable_shown_t cable; } shown;
 static bool view_on_lcd;  // shown.<screen> is what's on the LCD
 
 static void redraw_all(void) { redraw = true; view_on_lcd = false; }

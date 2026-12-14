@@ -273,6 +273,27 @@ static unsigned cable(const char *folder) {
     controls_sweep(&ui, (const float (*)[2])g, TUNE_POINTS);
     snprintf(name, sizeof name, "cable-result-%u", kind); shot(&ui, folder, name); shots++;
   }
+  right(&ui);  // Back -> Echoes
+  shot(&ui, folder, "cable-result-switch"); shots++;
+  press(&ui);
+  // Echoes: open, short, a fault partway, a load with a fault, no reading (each: amplitude and meters).
+  static const float parts[5][2][2] = {{{0.89f, 10}, {0, 0}}, {{-0.89f, 10}, {0, 0}}, {{0.3f, 4}, {0.8f, 10}},
+                                       {{0.05f, 10}, {0.25f, 6}}, {{0, 0}, {0, 0}}};
+  for (unsigned kind = 0; kind < 5; kind++) {
+    for (unsigned i = 0; i < TUNE_POINTS; i++) {
+      const float f = (float)CABLE_START + (float)(stop - CABLE_START) * (float)i / 100.0f;
+      float re = 0, im = 0;
+      for (unsigned k = 0; k < 2; k++) {
+        const float ph = -4.0f * 3.14159265f * f * parts[kind][k][1] / (0.66f * 299792458.0f);
+        re += parts[kind][k][0] * cosf(ph);
+        im += parts[kind][k][0] * sinf(ph);
+      }
+      g[i][0] = kind == 4 ? 0.0f / 0.0f : re;
+      g[i][1] = im;
+    }
+    controls_sweep(&ui, (const float (*)[2])g, TUNE_POINTS);
+    snprintf(name, sizeof name, "cable-echoes-%u", kind); shot(&ui, folder, name); shots++;
+  }
   return shots;
 }
 

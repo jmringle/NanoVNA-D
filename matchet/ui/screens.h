@@ -19,6 +19,7 @@ void draw_preset_list(const preset_list_t *list);
 int preset_list_row_at(const preset_list_t *list, int x, int y);  // the row under a touch (0: Back), or -1
 
 #include "ui.h"
+#include "cable.h"
 #include "gfx.h"
 
 // The detail screen's buttons: Back and Tune along the bottom, Calibrate across above them. A button is
@@ -113,15 +114,26 @@ bool transformer_back_at(int x, int y);  // a result's Back button (the transfor
 
 // The cable check: the setup (the coax, the longest cable), then the live result.
 void draw_cable_setup(const ui_state_t *ui);
+// The result: the length view, or the echo view (distance to fault); Back and the switch between them.
+enum { CABLE_FOCUS_BACK, CABLE_FOCUS_SWITCH };
 typedef struct {
   uint32_t length_mm;
   uint16_t loss[4];
-  uint8_t coax, longest, end, rough, swept;
+  uint8_t coax, longest, end, rough, swept, focus;
 } cable_view_t;
-void cable_view(const ui_state_t *ui, cable_view_t *out);
-void draw_cable_view(const cable_view_t *before, const cable_view_t *now);  // before NULL: the whole screen
+enum { ECHO_SWEEPING, ECHO_READ, ECHO_NO_READING };
+typedef struct {
+  uint8_t plot[ECHO_COLUMNS];
+  echo_t echo[ECHO_MOST];
+  uint8_t echoes, coax, longest, state, focus;
+} echo_view_t;
+typedef struct {  // what's on the LCD: one view or the other
+  bool echoes;
+  union { cable_view_t length; echo_view_t echo; } view;
+} cable_shown_t;
 void draw_cable(const ui_state_t *ui);
-void draw_cable_update(const ui_state_t *ui, cable_view_t *shown, bool on_lcd);  // as draw_chart_update
+void draw_cable_update(const ui_state_t *ui, cable_shown_t *shown, bool on_lcd);  // as draw_chart_update
+int cable_button_at(int x, int y);  // CABLE_FOCUS_BACK or _SWITCH, or -1
 
 void format_mhz(char *out, size_t size, uint32_t hz);  // 6785500 is "6.7855", 108000000 is "108"
 

@@ -373,7 +373,7 @@ void draw_tune_view(const tune_view_t *before, const tune_view_t *now) {
 // Scratch for drawing a whole Tune or Chart screen: static, as the NanoVNA's sweep thread has a small stack,
 // and shared, as RAM is short and one screen draws at a time.
 static union { tune_view_t tune; chart_view_t chart; check_view_t check; transformer_view_t transformer;
-                cable_view_t cable; } scratch;
+                cable_view_t cable; echo_view_t echo; } scratch;
 
 void draw_tune(unsigned preset, const tune_t *tune) {
   tune_view(preset, tune, &scratch.tune);
@@ -926,12 +926,13 @@ void draw_cable_setup(const ui_state_t *ui) {
   draw_setup(&s, ui->focus);
 }
 
-void cable_view(const ui_state_t *ui, cable_view_t *v) {
+static void cable_view(const ui_state_t *ui, cable_view_t *v) {
   const cable_t *c = &ui->cable;
   memset(v, 0, sizeof *v);
   v->coax = c->coax;
   v->longest = c->longest;
   v->swept = c->swept;
+  v->focus = (uint8_t)ui->focus;
   if (!c->swept) return;
   v->end = c->end;
   v->rough = c->rough && (c->end == CABLE_OPEN || c->end == CABLE_SHORT);
@@ -999,8 +1000,14 @@ static bool any_loss(const cable_view_t *v) {
   return false;
 }
 
-void draw_cable_view(const cable_view_t *before, const cable_view_t *now) {
+static void cable_buttons(unsigned focus, bool echoes) {
+  button(0, "Back", focus == CABLE_FOCUS_BACK);
+  button(1, echoes ? "Length" : "Echoes", focus == CABLE_FOCUS_SWITCH);
+}
+
+static void draw_cable_view(const cable_view_t *before, const cable_view_t *now) {
   if (before && (before->coax != now->coax || before->longest != now->longest)) before = NULL;
+  if (before && before->focus != now->focus) cable_buttons(now->focus, false);
   if (!before) {
     char title[32], *p = title, *end = title + sizeof title;
     gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
@@ -1016,7 +1023,7 @@ void draw_cable_view(const cable_view_t *before, const cable_view_t *now) {
     put_uint(&p, end, cable_longest_ft(now->longest), 1);
     put(&p, end, " ft");
     gfx_text(SCREEN_W - 4 - gfx_text_width(limit, &font_body), 4, limit, &font_body, COLOR_NOTICE);
-    button(0, "Back", true);
+    cable_buttons(now->focus, false);
   }
   const bool summary = !before || before->swept != now->swept || before->end != now->end;
   if (summary || before->length_mm != now->length_mm) { cable_length(now); cable_summary(now); }  // that order
@@ -1028,13 +1035,112 @@ void draw_cable_view(const cable_view_t *before, const cable_view_t *now) {
     cable_line(CABLE_LOSS_Y + 4 * LINE_H + 6, now->rough ? "Rough: not a clean open/short" : NULL, COLOR_NOTICE);
 }
 
-void draw_cable(const ui_state_t *ui) {
-  cable_view(ui, &scratch.cable);
-  draw_cable_view(NULL, &scratch.cable);
+// The echo view: echo level against distance, one pixel column per distance, and the biggest echoes.
+#define ECHO_X 34
+#define ECHO_TOP 30
+#define ECHO_LIST_Y 160
+
+static void echo_view(const ui_state_t *ui, echo_view_t *v) {
+  const cable_t *c = &ui->cable;
+  memset(v, 0, sizeof *v);
+  v->coax = c->coax;
+  v->longest = c->longest;
+  v->focus = (uint8_t)ui->focus;
+  v->state = !c->swept ? ECHO_SWEEPING : c->end == CABLE_NO_READING ? ECHO_NO_READING : ECHO_READ;
+  for (unsigned i = 0; i < ECHO_COLUMNS; i++) v->plot[i] = ECHO_PLOT_H;  // nothing above -60 dB
+  if (v->state != ECHO_READ) return;
+  const uint32_t end_mm = c->end == CABLE_OPEN || c->end == CABLE_SHORT ? c->length_mm : 0;
+  v->echoes = (uint8_t)cable_echoes((const float (*)[2])ui->tune.gamma, ui->tune.count, CABLE_START,
+                                    cable_stop(c->coax, c->longest), cable_vf(c->coax),
+                                    cable_longest_ft(c->longest), end_mm, v->plot, v->echo);
 }
 
-void draw_cable_update(const ui_state_t *ui, cable_view_t *shown, bool on_lcd) {
-  cable_view(ui, &scratch.cable);
-  draw_cable_view(on_lcd ? shown : NULL, &scratch.cable);
-  *shown = scratch.cable;
+static bool listed(const echo_view_t *v, unsigned column) {
+  for (unsigned i = 0; i < v->echoes; i++) if (v->echo[i].column == column) return true;
+  return false;
+}
+
+static void echo_column(const echo_view_t *v, unsigned col) {
+  const int x = ECHO_X + (int)col;
+  gfx_fill(x, ECHO_TOP, 1, ECHO_PLOT_H + 1, COLOR_BLACK);
+  for (int db = 20; db < 60; db += 20) gfx_fill(x, ECHO_TOP + db * ECHO_PLOT_H / 60, 1, 1, COLOR_BUTTON);  // -20, -40
+  if (v->plot[col] < ECHO_PLOT_H)
+    gfx_fill(x, ECHO_TOP + v->plot[col], 1, ECHO_PLOT_H + 1 - v->plot[col], listed(v, col) ? COLOR_NOTICE : COLOR_BAND);
+}
+
+static const char *const echo_labels[] = {"near end", "partway", "far end"};
+
+static void echo_line(const echo_view_t *v, unsigned i) {
+  const int y = ECHO_LIST_Y + (int)i * LINE_H;
+  gfx_fill(0, y, SCREEN_W, LINE_H, COLOR_BLACK);
+  if (i == 0 && v->state != ECHO_READ) {
+    gfx_text(4, y, v->state == ECHO_SWEEPING ? "Sweeping" : "No reading", &font_body,
+             v->state == ECHO_SWEEPING ? COLOR_WHITE : COLOR_NOTICE);
+    return;
+  }
+  if (i >= v->echoes) return;
+  const echo_t *e = &v->echo[i];
+  char where[16], level[16], *p = where;
+  put_tenths(&p, where + sizeof where, cable_column_tenths_ft(e->column, cable_longest_ft(v->longest)), 1);
+  put(&p, where + sizeof where, " ft");
+  p = level;
+  const int t = e->tenths_db;
+  if (t < 0) put(&p, level + sizeof level, "-");
+  put_tenths(&p, level + sizeof level, (uint32_t)(t < 0 ? -t : t), 1);
+  put(&p, level + sizeof level, " dB");
+  gfx_text(4, y, where, &font_body, COLOR_WHITE);
+  gfx_text(84, y, level, &font_body, COLOR_WHITE);
+  gfx_text(160, y, echo_labels[e->label < 3 ? e->label : 1], &font_body, COLOR_NOTICE);
+}
+
+static void draw_echo_view(const echo_view_t *before, const echo_view_t *now) {
+  if (before && (before->coax != now->coax || before->longest != now->longest)) before = NULL;
+  if (!before) {
+    char res[20], axis[16], *p = res;
+    gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+    gfx_text(4, 4, "Echoes", &font_body, COLOR_WHITE);
+    const uint32_t stop = cable_stop(now->coax, now->longest);
+    put(&p, res + sizeof res, "Res ");
+    put_tenths(&p, res + sizeof res, cable_resolution_tenths_ft(CABLE_START, stop, cable_vf(now->coax)), 1);
+    put(&p, res + sizeof res, " ft");
+    gfx_text(SCREEN_W - 4 - gfx_text_width(res, &font_body), 4, res, &font_body, COLOR_WHITE);
+    gfx_text(4, ECHO_TOP - 4, "0", &font_body, COLOR_WHITE);
+    gfx_text(2, ECHO_TOP + ECHO_PLOT_H - 18, "-60", &font_body, COLOR_WHITE);
+    p = axis;
+    put(&p, axis + sizeof axis, "to ");
+    put_uint(&p, axis + sizeof axis, cable_longest_ft(now->longest), 1);
+    put(&p, axis + sizeof axis, " ft");
+    gfx_text(ECHO_X, ECHO_TOP + ECHO_PLOT_H + 4, "0 ft", &font_body, COLOR_WHITE);
+    gfx_text(ECHO_X + ECHO_COLUMNS - gfx_text_width(axis, &font_body), ECHO_TOP + ECHO_PLOT_H + 4, axis, &font_body,
+             COLOR_NOTICE);
+  }
+  if (!before || before->focus != now->focus) cable_buttons(now->focus, true);
+  for (unsigned col = 0; col < ECHO_COLUMNS; col++)
+    if (!before || before->plot[col] != now->plot[col] || listed(before, col) != listed(now, col)) echo_column(now, col);
+  for (unsigned i = 0; i < ECHO_MOST; i++)
+    if (!before || before->state != now->state || before->echoes != now->echoes ||
+        memcmp(&before->echo[i], &now->echo[i], sizeof now->echo[i]) != 0) echo_line(now, i);
+}
+
+void draw_cable(const ui_state_t *ui) {
+  if (ui->cable.echoes) { echo_view(ui, &scratch.echo); draw_echo_view(NULL, &scratch.echo); }
+  else { cable_view(ui, &scratch.cable); draw_cable_view(NULL, &scratch.cable); }
+}
+
+void draw_cable_update(const ui_state_t *ui, cable_shown_t *shown, bool on_lcd) {
+  const bool same = on_lcd && shown->echoes == ui->cable.echoes;
+  if (ui->cable.echoes) {
+    echo_view(ui, &scratch.echo);
+    draw_echo_view(same ? &shown->view.echo : NULL, &scratch.echo);
+    shown->view.echo = scratch.echo;
+  } else {
+    cable_view(ui, &scratch.cable);
+    draw_cable_view(same ? &shown->view.length : NULL, &scratch.cable);
+    shown->view.length = scratch.cable;
+  }
+  shown->echoes = ui->cable.echoes;
+}
+
+int cable_button_at(int x, int y) {
+  return on_button(0, x, y) ? CABLE_FOCUS_BACK : on_button(1, x, y) ? CABLE_FOCUS_SWITCH : -1;
 }

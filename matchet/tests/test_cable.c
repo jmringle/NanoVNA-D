@@ -180,6 +180,93 @@ static void leaving_stops_the_sweep(void) {
   CHECK(ui.screen == SCREEN_CABLE && shown(&ui, "Sweeping") && sweeps_asked == 2, "Start again: waiting, the old result gone");
 }
 
+// Distance to fault (criteria: the plan's Distance to fault). A sweep of several echoes: amplitude, meters, VF.
+typedef struct { double a, meters, vf; } part_t;
+static void sweep_parts(ui_state_t *ui, const part_t *parts, unsigned n) {
+  static float g[101][2];
+  const double c = 299792458.0, pi = 3.14159265358979323846;
+  for (unsigned i = 0; i < 101; i++) {
+    const double f = swept_start + (double)(swept_stop - swept_start) * i / 100.0;
+    double re = 0, im = 0;
+    for (unsigned k = 0; k < n; k++) {
+      const double ph = -4.0 * pi * f * parts[k].meters / (parts[k].vf * c);
+      re += parts[k].a * cos(ph);
+      im += parts[k].a * sin(ph);
+    }
+    g[i][0] = (float)re;
+    g[i][1] = (float)im;
+  }
+  controls_sweep(ui, (const float (*)[2])g, 101);
+}
+
+// The app's fault.py with GRID = 200, on the same sweeps (2026-12-14): column, dB, label.
+typedef struct { unsigned column; double db; unsigned label; } want_t;
+static void echoes_are(const ui_state_t *ui, const want_t *want, unsigned n, const char *what) {
+  uint8_t plot[ECHO_COLUMNS];
+  echo_t got[ECHO_MOST];
+  const cable_t *c = &ui->cable;
+  const uint32_t end_mm = c->end == CABLE_OPEN || c->end == CABLE_SHORT ? c->length_mm : 0;
+  const unsigned found = cable_echoes((const float (*)[2])ui->tune.gamma, ui->tune.count, CABLE_START,
+                                      cable_stop(c->coax, c->longest), cable_vf(c->coax),
+                                      cable_longest_ft(c->longest), end_mm, plot, got);
+  CHECK(found == n, "%s: %u echoes, got %u", what, n, found);
+  for (unsigned i = 0; i < n && i < found; i++) {
+    CHECK(got[i].column == want[i].column, "%s echo %u: column %u, got %u", what, i, want[i].column, got[i].column);
+    CHECK(fabs(got[i].tenths_db / 10.0 - want[i].db) <= 0.2, "%s echo %u: %.2f dB, got %.1f", what, i, want[i].db,
+          got[i].tenths_db / 10.0);
+    CHECK(got[i].label == want[i].label, "%s echo %u: label %u, got %u", what, i, want[i].label, got[i].label);
+  }
+}
+
+static void echoes_open(ui_state_t *ui) {
+  controls_event(ui, jog(UI_RIGHT));  // Back -> Echoes
+  controls_event(ui, jog(UI_PRESS));
+}
+
+static void distance_to_fault_is_the_apps(void) {
+  ui_state_t ui = started(RG58, 0);  // RG-58, 50 ft
+  const part_t open10[] = {{0.89, 10.0, 0.66}};
+  sweep_parts(&ui, open10, 1);
+  CHECK(lit(&ui, "Back") && shown(&ui, "Echoes"), "the result: Back lit, an Echoes button");
+  echoes_open(&ui);
+  CHECK(ui.screen == SCREEN_CABLE && ui.cable.echoes && shown(&ui, "Length") && lit(&ui, "Length"), "Echoes: the echo view");
+  CHECK(shown(&ui, "Echoes") && shown(&ui, "Res 3.3 ft") && shown(&ui, "to 50 ft"), "titled, resolution 3.26 ft, axis to 50 ft");
+  CHECK(shown(&ui, "32.9 ft") && shown(&ui, "-1.0 dB") && shown(&ui, "far end"), "the far end: 32.9 ft, -1.0 dB");
+  echoes_are(&ui, (const want_t[]){{131, -1.04, ECHO_FAR_END}}, 1, "open 10 m");
+  const part_t short10[] = {{-0.89, 10.0, 0.66}};
+  sweep_parts(&ui, short10, 1);
+  echoes_are(&ui, (const want_t[]){{131, -1.04, ECHO_FAR_END}}, 1, "shorted 10 m");
+  const part_t fault4[] = {{0.3, 4.0, 0.66}, {0.8, 10.0, 0.66}};
+  sweep_parts(&ui, fault4, 2);
+  echoes_are(&ui, (const want_t[]){{131, -1.96, ECHO_FAR_END}, {52, -10.47, ECHO_PARTWAY}}, 2, "a fault at 4 m");
+  CHECK(shown(&ui, "13.1 ft") && shown(&ui, "partway"), "the fault listed: 13.1 ft, partway");
+  const sim_text_t *far = shown(&ui, "32.9 ft"), *mid = shown(&ui, "13.1 ft");
+  CHECK(far && mid && far->y < mid->y, "biggest first");
+  const part_t matched6[] = {{0.05, 10.0, 0.66}, {0.25, 6.0, 0.66}};
+  sweep_parts(&ui, matched6, 2);  // |S11| under 0.5 at 1 MHz: no length, so no far end named
+  echoes_are(&ui, (const want_t[]){{78, -12.06, ECHO_PARTWAY}, {131, -26.05, ECHO_PARTWAY}}, 2, "a load, a fault at 6 m");
+  static float bad[101][2];
+  for (unsigned i = 0; i < 101; i++) { bad[i][0] = NAN; bad[i][1] = 0; }
+  controls_sweep(&ui, (const float (*)[2])bad, 101);
+  CHECK(shown(&ui, "No reading") && !shown(&ui, "far end"), "no reading: no echoes");
+  controls_event(&ui, jog(UI_PRESS));  // Length
+  CHECK(!ui.cable.echoes && lit(&ui, "Echoes") && shown(&ui, "No reading"), "Length: back to the length view, Echoes lit");
+  controls_event(&ui, jog(UI_LEFT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_CABLE_SETUP && stops == 1, "Back still stops the sweep");
+  ui = started(LMR400, 2);  // LMR-400, 200 ft
+  const part_t lmr45[] = {{-0.75, 45.0, 0.85}};
+  sweep_parts(&ui, lmr45, 1);
+  echoes_are(&ui, (const want_t[]){{147, -2.50, ECHO_FAR_END}}, 1, "LMR-400 45 m");
+  echoes_open(&ui);
+  CHECK(shown(&ui, "147.7 ft") && shown(&ui, "Res 10.0 ft") && shown(&ui, "to 200 ft"), "147.7 ft, resolution 10.0 ft");
+  const sim_text_t *back = shown(&ui, "Back");
+  if (back) controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = back->x + 2, .y = back->y + 2});
+  CHECK(ui.screen == SCREEN_CABLE_SETUP, "Back by touch");
+  for (int i = 0; i < 3; i++) controls_event(&ui, jog(UI_PRESS));  // Coax -> Longest -> Start, and Start
+  CHECK(ui.screen == SCREEN_CABLE && !ui.cable.echoes && lit(&ui, "Back"), "the next result starts on the length, Back lit");
+}
+
 static color_t pixels[SCREEN_H][SCREEN_W];
 static void keep_pixels(void) { for (int y = 0; y < SCREEN_H; y++) for (int x = 0; x < SCREEN_W; x++) pixels[y][x] = sim_pixel(x, y); }
 static unsigned pixels_changed(void) {
@@ -189,7 +276,7 @@ static unsigned pixels_changed(void) {
 }
 
 static void updates_end_up_as_a_full_redraw(void) {
-  static cable_view_t on_lcd;
+  static cable_shown_t on_lcd;
   ui_state_t ui = started(RG58, 0);
   sim_clear();
   draw_cable_update(&ui, &on_lcd, false);
@@ -197,6 +284,8 @@ static void updates_end_up_as_a_full_redraw(void) {
   sim_clear_texts();
   draw_cable_update(&ui, &on_lcd, true);
   CHECK(pixels_changed() == 0 && sim_text_count() == 0, "nothing new: nothing drawn");
+  for (int view = 0; view < 2; view++) {
+  if (view) { controls_event(&ui, jog(UI_RIGHT)); controls_event(&ui, jog(UI_PRESS)); }  // the echo view too
   static const struct { double m; bool open, wobble; double mag, loss; } steps[] = {
     {10, true, false, 0, 0.5}, {10, true, false, 0, 0.5}, {10.3, false, false, 0, 0.7}, {10, true, true, 0, 0.5},
     {10, true, false, 0.1, 0}, {40, true, false, 0, 0.5}, {12, true, false, 0, 0.5},
@@ -209,10 +298,37 @@ static void updates_end_up_as_a_full_redraw(void) {
     keep_pixels();
     sim_clear();
     draw_cable(&ui);
-    CHECK(pixels_changed() == 0, "step %u: the update matches a full redraw (%u pixels differ)", s, pixels_changed());
+    CHECK(pixels_changed() == 0, "view %d step %u: the update matches a full redraw (%u pixels differ)", view, s,
+          pixels_changed());
     sim_clear();
     draw_cable(&ui);
   }
+  }
+}
+
+// An echo can drop off the list with its column unchanged: a bigger one elsewhere moves the cut-off (the
+// biggest - 25 dB). Its column must turn from listed (orange) to plain.
+static void an_echo_leaving_the_list_is_redrawn(void) {
+  static cable_shown_t on_lcd;
+  ui_state_t ui = started(RG58, 0);
+  echoes_open(&ui);
+  const part_t weak_end[] = {{0.03, 4.0, 0.66}, {0.25, 10.0, 0.66}};   // the fault about 20 dB under the end
+  const part_t strong_end[] = {{0.03, 4.0, 0.66}, {0.89, 10.0, 0.66}}; // about 30 dB under: off the list
+  sweep_parts(&ui, weak_end, 2);
+  sim_clear();
+  draw_cable_update(&ui, &on_lcd, false);
+  CHECK(shown(&ui, "13.1 ft") != NULL, "the fault listed beside a weak far end");
+  sim_clear();
+  draw_cable_update(&ui, &on_lcd, false);
+  sweep_parts(&ui, strong_end, 2);
+  draw_cable_update(&ui, &on_lcd, true);
+  keep_pixels();
+  sim_clear();
+  draw_cable(&ui);
+  CHECK(!shown(&ui, "13.1 ft"), "off the list beside a strong far end");
+  sim_clear();
+  draw_cable(&ui);
+  CHECK(pixels_changed() == 0, "the update matches a full redraw (%u pixels differ)", pixels_changed());
 }
 
 int main(void) {
@@ -220,7 +336,9 @@ int main(void) {
   the_sweep_is_the_apps();
   the_results_are_the_apps();
   leaving_stops_the_sweep();
+  distance_to_fault_is_the_apps();
   updates_end_up_as_a_full_redraw();
+  an_echo_leaving_the_list_is_redrawn();
   if (failures) { printf("FAILED\n"); return 1; }
   printf("ok: cable tests\n");
   return 0;

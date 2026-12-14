@@ -21,4 +21,17 @@ uint32_t cable_stop(unsigned coax, unsigned longest);
 // The app's analyze, into out's end, rough, length_mm and loss.
 void cable_analyze(const float (*gamma)[2], unsigned count, uint32_t start, uint32_t stop, unsigned vf, cable_t *out);
 
+// Distance to fault, as the app's fault.py (its grid at ECHO_COLUMNS): the echo level at each distance from 0
+// to the longest cable, as pixels under 0 dB in `plot` (ECHO_PLOT_H for -60 dB), and the biggest echoes,
+// biggest first. `end_mm`: the measured length, to name the far end (0: not known). Returns how many echoes.
+#define ECHO_COLUMNS 200
+#define ECHO_MOST 5
+#define ECHO_PLOT_H 100
+enum { ECHO_NEAR_END, ECHO_PARTWAY, ECHO_FAR_END };
+typedef struct { uint8_t column, label; int16_t tenths_db; } echo_t;
+unsigned cable_echoes(const float (*gamma)[2], unsigned count, uint32_t start, uint32_t stop, unsigned vf,
+                      unsigned longest_ft, uint32_t end_mm, uint8_t *plot, echo_t *echoes);
+uint32_t cable_resolution_tenths_ft(uint32_t start, uint32_t stop, unsigned vf);  // echoes closer merge
+uint32_t cable_column_tenths_ft(unsigned column, unsigned longest_ft);  // a column's distance
+
 #endif

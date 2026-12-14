@@ -1,3 +1,4 @@
+#include <string.h>
 /* Matchet's screens as a state machine. A touch does what the jog would: a tap on a row is the jog moved
  * there and pressed; a tap on a button is that button pressed. Left and right move the focus; press acts. */
 #include "ui.h"
@@ -277,20 +278,38 @@ static void turn_cable(ui_state_t *ui, unsigned option, int by) {
   else c->longest = wrap(c->longest, by, CABLE_LONGESTS);
 }
 static void start_cable(ui_state_t *ui) {
-  ui->cable.swept = false;
+  ui->cable.swept = ui->cable.echoes = false;
+  ui->focus = CABLE_FOCUS_BACK;
   ui->screen = SCREEN_CABLE;
   ui->ops->tune(CABLE_START, cable_stop(ui->cable.coax, ui->cable.longest));
 }
 static void on_cable_setup(ui_state_t *ui, ui_event_t e) { on_setup(ui, e, turn_cable, HOME_CABLE, start_cable); }
 
 // The result: Back is its only button. Leaving stops the sweep, which goes well outside the bands.
-// The same for the cable check's result.
-static void on_test_result(ui_state_t *ui, ui_event_t e, screen_t setup) {
-  if (e.kind == UI_TOUCH && !transformer_back_at(e.x, e.y)) return;
-  if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
+static void leave_test(ui_state_t *ui, screen_t setup) {
   if (ui->ops->stop) ui->ops->stop();
   ui->screen = setup;
   ui->focus = SETUP_FOCUS_FIRST;
+}
+
+// The cable check's result: Back, and the switch between the length and the echoes (distance to fault).
+static void on_cable_result(ui_state_t *ui, ui_event_t e) {
+  if (e.kind == UI_LEFT || e.kind == UI_RIGHT) { move(&ui->focus, e.kind, CABLE_FOCUS_SWITCH); return; }
+  if (e.kind == UI_TOUCH) {
+    int at = cable_button_at(e.x, e.y);
+    if (at < 0) return;
+    ui->focus = (unsigned)at;
+  }
+  if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
+  if (ui->focus == CABLE_FOCUS_SWITCH) ui->cable.echoes = !ui->cable.echoes;
+  else leave_test(ui, SCREEN_CABLE_SETUP);
+}
+
+// The transformer's result.
+static void on_test_result(ui_state_t *ui, ui_event_t e, screen_t setup) {
+  if (e.kind == UI_TOUCH && !transformer_back_at(e.x, e.y)) return;
+  if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
+  leave_test(ui, setup);
 }
 
 bool controls_sweep_range(const ui_state_t *ui, uint32_t *start, uint32_t *stop) {
@@ -320,6 +339,9 @@ void controls_sweep(ui_state_t *ui, const float (*gamma)[2], unsigned count) {
   if (ui->screen == SCREEN_CABLE) {
     cable_analyze(gamma, count, CABLE_START, cable_stop(ui->cable.coax, ui->cable.longest), cable_vf(ui->cable.coax), &ui->cable);
     ui->cable.swept = true;
+    // Kept for the echo view, worked out when it's drawn: Tune and Chart's buffer, idle on this screen.
+    ui->tune.count = count < TUNE_POINTS ? count : TUNE_POINTS;
+    memcpy(ui->tune.gamma, gamma, ui->tune.count * sizeof ui->tune.gamma[0]);
     return;
   }
   if (ui->screen != SCREEN_TUNE && ui->screen != SCREEN_CHART) return;  // not sweeping
@@ -413,7 +435,7 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
     case SCREEN_TRANSFORMER_SETUP: on_transformer_setup(ui, e); break;
     case SCREEN_TRANSFORMER:   on_test_result(ui, e, SCREEN_TRANSFORMER_SETUP); break;
     case SCREEN_CABLE_SETUP:   on_cable_setup(ui, e); break;
-    case SCREEN_CABLE:         on_test_result(ui, e, SCREEN_CABLE_SETUP); break;
+    case SCREEN_CABLE:         on_cable_result(ui, e); break;
   }
 }
 

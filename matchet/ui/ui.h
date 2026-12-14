@@ -73,6 +73,7 @@ typedef struct {
 typedef struct {
   uint8_t coax, longest;
   bool swept, rough;   // rough: the phase is far from a line (not a plain open or short)
+  bool echoes;         // the result shows distance to fault (its sweep is kept in tune.gamma), not the length
   uint8_t end;         // cable.h's CABLE_OPEN ...
   uint32_t length_mm;  // 0: not measured
   uint16_t loss[4];    // one way at 7, 14, 28, 50 MHz, hundredths of a dB (CABLE_LOSS_NONE)
