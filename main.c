@@ -2720,6 +2720,7 @@ VNA_SHELL_FUNCTION(cmd_crumbs)
   shell_printf("line %u age %u ms wait_count %u p_sweep %u sweep_mode %x ready_in %d ticks" VNA_SHELL_NEWLINE_STR,
                crumb_line, (uint32_t)(chVTGetSystemTimeX() - crumb_time) / (CH_CFG_ST_FREQUENCY / 1000),
                wait_count, p_sweep, sweep_mode, (int)(ready_time - chVTGetSystemTimeX()));
+  shell_printf("ADC1 CR %08x ISR %08x" VNA_SHELL_NEWLINE_STR, ADC1->CR, ADC1->ISR);
   shell_printf("irqs since last crumbs:");
   for (int i = 0; i < 48; i++)
     if (irq_count[i]) { shell_printf(" %d=%u", i, irq_count[i]); irq_count[i] = 0; }
