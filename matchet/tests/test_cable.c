@@ -67,10 +67,11 @@ static ui_state_t started(unsigned coax, unsigned longest) {
 static void sweep(ui_state_t *ui, double meters, double vf, bool open, double loss_db, bool wobble, double magnitude) {
   static float g[101][2];
   const double c = 299792458.0, a = magnitude > 0 ? magnitude : pow(10.0, -2.0 * loss_db / 20.0);
+  const double pi = 3.14159265358979323846;  // not M_PI: strict C11 on Linux (glibc) doesn't define it
   for (unsigned i = 0; i < 101; i++) {
     const double f = swept_start + (double)(swept_stop - swept_start) * i / 100.0;
-    double ph = -4.0 * M_PI * f * meters / (vf * c) + (wobble ? (i % 2 ? -0.4 : 0.4) : 0.0);
-    if (!open) ph += M_PI;
+    double ph = -4.0 * pi * f * meters / (vf * c) + (wobble ? (i % 2 ? -0.4 : 0.4) : 0.0);
+    if (!open) ph += pi;
     g[i][0] = (float)(a * cos(ph));
     g[i][1] = (float)(a * sin(ph));
   }
