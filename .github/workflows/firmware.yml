@@ -27,6 +27,8 @@ jobs:
       - run: make TARGET=F072 -j"$(nproc)"
         env:
           SOURCE_DATE_EPOCH: "1755463033"
+      - name: Flash used per source file (from the linker map)
+        run: python3 matchet/tools/flash_by_file.py build/H.map build/H.bin
       - name: H.bin fits the program area and names its chip
         run: |
           size=$(stat -c %s build/H.bin)
