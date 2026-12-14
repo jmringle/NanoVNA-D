@@ -93,16 +93,18 @@ static void home_is_a_column_of_buttons(void) {
   controls_event(&ui, jog(UI_RIGHT));
   CHECK(lit(&ui, "Check all bands"), "right: down to Check all bands");
   controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_RIGHT));  // past the end: stays
-  CHECK(lit(&ui, "Test transformer"), "the last stays lit");
-  for (int i = 0; i < 4; i++) controls_event(&ui, jog(UI_LEFT));
+  CHECK(lit(&ui, "Cable check"), "the last (Cable check) stays lit");
+  for (int i = 0; i < 5; i++) controls_event(&ui, jog(UI_LEFT));
   CHECK(lit(&ui, "Bands"), "left past the top: Bands");
   controls_init(&ui, &sweeps);
   t = (sim_clear(), controls_draw(&ui), drawn("Test transformer"));
   if (t) controls_event(&ui, touch(t->x + 2, t->y + 2));
   CHECK(ui.screen == SCREEN_TRANSFORMER_SETUP, "a tap opens Test transformer");
   controls_init(&ui, NULL);
-  CHECK(on_screen(&ui, "Bands") && !on_screen(&ui, "Check all bands") && !on_screen(&ui, "Test transformer"),
+  CHECK(on_screen(&ui, "Bands") && !on_screen(&ui, "Check all bands") && !on_screen(&ui, "Test transformer") &&
+        !on_screen(&ui, "Cable check"),
         "no sweeps: only Bands");
   controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_PRESS));

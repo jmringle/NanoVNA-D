@@ -6,6 +6,7 @@
 #include "tune.h"
 #include "check.h"
 #include "transformer.h"
+#include "cable.h"
 #include "../tables.h"
 
 void controls_init(ui_state_t *ui, const nanovna_ops_t *ops) {
@@ -20,13 +21,13 @@ static void move(unsigned *focus, ui_event_kind_t kind, unsigned last) {
 static void show_detail(ui_state_t *ui) { ui->screen = SCREEN_PRESET_DETAIL; ui->focus = BUTTON_BACK; }
 
 // Home: one column of buttons; the tools need sweeps, so without them Bands is all there is.
-enum { HOME_BANDS, HOME_CHECK, HOME_TRANSFORMER };
-static const char *const home_labels[] = {"Bands", "Check all bands", "Test transformer"};
+enum { HOME_BANDS, HOME_CHECK, HOME_TRANSFORMER, HOME_CABLE };
+static const char *const home_labels[] = {"Bands", "Check all bands", "Test transformer", "Cable check"};
 static const char *const check_menu_labels[] = {"HF bands", "VHF/UHF", "Back"};
 #define CHECK_MENU_BACK 2
 
 static bool can_tune(const ui_state_t *ui);
-static unsigned home_count(const ui_state_t *ui) { return can_tune(ui) ? 3 : 1; }
+static unsigned home_count(const ui_state_t *ui) { return can_tune(ui) ? 4 : 1; }
 static void go_home(ui_state_t *ui, unsigned focus) { ui->screen = SCREEN_HOME; ui->focus = focus; }
 
 static void start_check(ui_state_t *ui, unsigned set);
@@ -47,7 +48,7 @@ static void on_home(ui_state_t *ui, ui_event_t e) {
   if (!on_menu(ui, e, home_count(ui))) return;
   if (ui->focus == HOME_BANDS) { ui->screen = SCREEN_PRESETS; ui->list_back = false; }
   else if (ui->focus == HOME_CHECK) { ui->screen = SCREEN_CHECK_MENU; ui->focus = 0; }
-  else { ui->screen = SCREEN_TRANSFORMER_SETUP; ui->focus = TRANSFORMER_FOCUS_RATIO; }
+  else { ui->screen = ui->focus == HOME_CABLE ? SCREEN_CABLE_SETUP : SCREEN_TRANSFORMER_SETUP; ui->focus = SETUP_FOCUS_FIRST; }
 }
 
 static void on_check_menu(ui_state_t *ui, ui_event_t e) {
@@ -227,59 +228,74 @@ static void on_check(ui_state_t *ui, ui_event_t e) {
   start_sweeping(ui, SCREEN_CHART);
 }
 
-// The transformer test's setup, knob style: tilting turns the lit option, press moves on (Ratio, Resistor,
-// Start); on the buttons tilting moves, and left past Back returns to Ratio. Nothing sweeps until Start.
-static void step_ratio(transformer_t *t, int by) {
-  t->ratio = (uint8_t)((t->ratio + TRANSFORMER_RATIOS + by) % TRANSFORMER_RATIOS);
-  t->resistor = 0;  // its ideal
-}
-static void step_resistor(transformer_t *t, int by) {
-  const unsigned n = transformer_resistors(t->ratio);
-  t->resistor = (uint8_t)(((int)t->resistor + (int)n + by) % (int)n);
-}
-
-static void on_transformer_setup(ui_state_t *ui, ui_event_t e) {
-  transformer_t *t = &ui->transformer;
+// A test's setup, knob style: tilting turns the lit option, press moves on (the first option, the second,
+// Start); on the buttons tilting moves, and left past Back returns to the first option. Nothing sweeps
+// until Start. `turn` steps option 0 or 1 by +-1; `start` begins the test.
+static void on_setup(ui_state_t *ui, ui_event_t e, void (*turn)(ui_state_t *, unsigned, int), unsigned home,
+                     void (*start)(ui_state_t *)) {
   if (e.kind == UI_LEFT || e.kind == UI_RIGHT) {
     const int by = e.kind == UI_RIGHT ? 1 : -1;
-    switch (ui->focus) {
-      case TRANSFORMER_FOCUS_RATIO:    step_ratio(t, by); break;
-      case TRANSFORMER_FOCUS_RESISTOR: step_resistor(t, by); break;
-      case TRANSFORMER_FOCUS_BACK:     ui->focus = by > 0 ? TRANSFORMER_FOCUS_START : TRANSFORMER_FOCUS_RATIO; break;
-      default:                         if (by < 0) ui->focus = TRANSFORMER_FOCUS_BACK;
-    }
+    if (ui->focus <= SETUP_FOCUS_SECOND) turn(ui, ui->focus, by);
+    else if (ui->focus == SETUP_FOCUS_BACK) ui->focus = by > 0 ? SETUP_FOCUS_START : SETUP_FOCUS_FIRST;
+    else if (by < 0) ui->focus = SETUP_FOCUS_BACK;
     return;
   }
   if (e.kind == UI_TOUCH) {
-    int at = transformer_setup_touch_at(e.x, e.y);
+    int at = setup_touch_at(e.x, e.y);
     if (at < 0) return;
     ui->focus = (unsigned)at;
-    if (at == TRANSFORMER_FOCUS_RATIO) { step_ratio(t, 1); return; }
-    if (at == TRANSFORMER_FOCUS_RESISTOR) { step_resistor(t, 1); return; }
+    if (at <= SETUP_FOCUS_SECOND) { turn(ui, (unsigned)at, 1); return; }
   }
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
-  switch (ui->focus) {
-    case TRANSFORMER_FOCUS_RATIO:    ui->focus = TRANSFORMER_FOCUS_RESISTOR; break;
-    case TRANSFORMER_FOCUS_RESISTOR: ui->focus = TRANSFORMER_FOCUS_START; break;
-    case TRANSFORMER_FOCUS_BACK:     go_home(ui, HOME_TRANSFORMER); break;
-    default:  // Start
-      t->swept = t->nothing = false;
-      ui->screen = SCREEN_TRANSFORMER;
-      ui->ops->tune(TRANSFORMER_START, TRANSFORMER_STOP);
-  }
+  if (ui->focus == SETUP_FOCUS_FIRST) ui->focus = SETUP_FOCUS_SECOND;
+  else if (ui->focus == SETUP_FOCUS_SECOND) ui->focus = SETUP_FOCUS_START;
+  else if (ui->focus == SETUP_FOCUS_BACK) go_home(ui, home);
+  else start(ui);
 }
 
+static uint8_t wrap(unsigned value, int by, unsigned count) { return (uint8_t)(((int)value + (int)count + by) % (int)count); }
+
+// The transformer: the ratio (a new one starts on its ideal resistor), then the resistor.
+static void turn_transformer(ui_state_t *ui, unsigned option, int by) {
+  transformer_t *t = &ui->transformer;
+  if (option == 0) { t->ratio = wrap(t->ratio, by, TRANSFORMER_RATIOS); t->resistor = 0; }
+  else t->resistor = wrap(t->resistor, by, transformer_resistors(t->ratio));
+}
+static void start_transformer(ui_state_t *ui) {
+  ui->transformer.swept = ui->transformer.nothing = false;
+  ui->screen = SCREEN_TRANSFORMER;
+  ui->ops->tune(TRANSFORMER_START, TRANSFORMER_STOP);
+}
+static void on_transformer_setup(ui_state_t *ui, ui_event_t e) {
+  on_setup(ui, e, turn_transformer, HOME_TRANSFORMER, start_transformer);
+}
+
+// The cable check: the coax, then the longest cable.
+static void turn_cable(ui_state_t *ui, unsigned option, int by) {
+  cable_t *c = &ui->cable;
+  if (option == 0) c->coax = wrap(c->coax, by, CABLE_COAXES);
+  else c->longest = wrap(c->longest, by, CABLE_LONGESTS);
+}
+static void start_cable(ui_state_t *ui) {
+  ui->cable.swept = false;
+  ui->screen = SCREEN_CABLE;
+  ui->ops->tune(CABLE_START, cable_stop(ui->cable.coax, ui->cable.longest));
+}
+static void on_cable_setup(ui_state_t *ui, ui_event_t e) { on_setup(ui, e, turn_cable, HOME_CABLE, start_cable); }
+
 // The result: Back is its only button. Leaving stops the sweep, which goes well outside the bands.
-static void on_transformer(ui_state_t *ui, ui_event_t e) {
+// The same for the cable check's result.
+static void on_test_result(ui_state_t *ui, ui_event_t e, screen_t setup) {
   if (e.kind == UI_TOUCH && !transformer_back_at(e.x, e.y)) return;
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
   if (ui->ops->stop) ui->ops->stop();
-  ui->screen = SCREEN_TRANSFORMER_SETUP;
-  ui->focus = TRANSFORMER_FOCUS_RATIO;
+  ui->screen = setup;
+  ui->focus = SETUP_FOCUS_FIRST;
 }
 
 bool controls_sweep_range(const ui_state_t *ui, uint32_t *start, uint32_t *stop) {
   if (ui->screen == SCREEN_TRANSFORMER) { *start = TRANSFORMER_START; *stop = TRANSFORMER_STOP; return true; }
+  if (ui->screen == SCREEN_CABLE) { *start = CABLE_START; *stop = cable_stop(ui->cable.coax, ui->cable.longest); return true; }
   const preset_t *p;
   if (ui->screen == SCREEN_TUNE || ui->screen == SCREEN_CHART) p = &presets[ui->selected < PRESET_COUNT ? ui->selected : 0];
   else if (ui->screen == SCREEN_CHECK && ui->check.at < ui->check.count) p = &presets[ui->check.preset[ui->check.at]];
@@ -299,6 +315,11 @@ void controls_sweep(ui_state_t *ui, const float (*gamma)[2], unsigned count) {
   if (ui->screen == SCREEN_TRANSFORMER) {
     transformer_read(gamma, count, ui->transformer.swr, &ui->transformer.nothing);
     ui->transformer.swept = true;
+    return;
+  }
+  if (ui->screen == SCREEN_CABLE) {
+    cable_analyze(gamma, count, CABLE_START, cable_stop(ui->cable.coax, ui->cable.longest), cable_vf(ui->cable.coax), &ui->cable);
+    ui->cable.swept = true;
     return;
   }
   if (ui->screen != SCREEN_TUNE && ui->screen != SCREEN_CHART) return;  // not sweeping
@@ -375,7 +396,8 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
   const bool wizard = ui->screen == SCREEN_CAL_RANGE || ui->screen == SCREEN_CAL_STEP || ui->screen == SCREEN_CAL_DONE;
   const bool sweeps = ui->screen == SCREEN_TUNE || ui->screen == SCREEN_CHART || ui->screen == SCREEN_CHECK ||
                       ui->screen == SCREEN_CHECK_MENU ||
-                      ui->screen == SCREEN_TRANSFORMER_SETUP || ui->screen == SCREEN_TRANSFORMER;
+                      ui->screen == SCREEN_TRANSFORMER_SETUP || ui->screen == SCREEN_TRANSFORMER ||
+                      ui->screen == SCREEN_CABLE_SETUP || ui->screen == SCREEN_CABLE;
   if ((wizard && !can_calibrate(ui)) || (sweeps && !can_tune(ui))) { show_detail(ui); return; }
   switch (ui->screen) {
     case SCREEN_HOME:          on_home(ui, e); break;
@@ -389,7 +411,9 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
     case SCREEN_CHART:         on_chart(ui, e); break;
     case SCREEN_CHECK:         on_check(ui, e); break;
     case SCREEN_TRANSFORMER_SETUP: on_transformer_setup(ui, e); break;
-    case SCREEN_TRANSFORMER:   on_transformer(ui, e); break;
+    case SCREEN_TRANSFORMER:   on_test_result(ui, e, SCREEN_TRANSFORMER_SETUP); break;
+    case SCREEN_CABLE_SETUP:   on_cable_setup(ui, e); break;
+    case SCREEN_CABLE:         on_test_result(ui, e, SCREEN_CABLE_SETUP); break;
   }
 }
 
@@ -408,5 +432,7 @@ void controls_draw(const ui_state_t *ui) {
     case SCREEN_CHECK:         draw_check(ui); break;
     case SCREEN_TRANSFORMER_SETUP: draw_transformer_setup(ui); break;
     case SCREEN_TRANSFORMER:   draw_transformer(ui); break;
+    case SCREEN_CABLE_SETUP:   draw_cable_setup(ui); break;
+    case SCREEN_CABLE:         draw_cable(ui); break;
   }
 }

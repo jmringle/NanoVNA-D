@@ -8,6 +8,7 @@
 #include "tune.h"
 #include "check.h"
 #include "transformer.h"
+#include "cable.h"
 
 #define ROW_H 24  // the 21 px line plus room for the highlight
 #define TITLE_H 28
@@ -371,7 +372,8 @@ void draw_tune_view(const tune_view_t *before, const tune_view_t *now) {
 
 // Scratch for drawing a whole Tune or Chart screen: static, as the NanoVNA's sweep thread has a small stack,
 // and shared, as RAM is short and one screen draws at a time.
-static union { tune_view_t tune; chart_view_t chart; check_view_t check; transformer_view_t transformer; } scratch;
+static union { tune_view_t tune; chart_view_t chart; check_view_t check; transformer_view_t transformer;
+                cable_view_t cable; } scratch;
 
 void draw_tune(unsigned preset, const tune_t *tune) {
   tune_view(preset, tune, &scratch.tune);
@@ -769,7 +771,8 @@ int check_touch_at(unsigned count, int x, int y) {
   return i < count ? (int)i : -1;
 }
 
-// The transformer test's setup: the ratio and resistor rows, what to connect, the restricted-band rule.
+// A test's setup: two option rows and three lines on what to connect. No restricted-band lines: these tests
+// sweep with no antenna on (user, 2026-12-14).
 #define SETUP_ROW_Y 32
 #define SETUP_ROW_H 24
 
@@ -780,6 +783,24 @@ static void setup_row(int row, const char *label, const char *value, bool focuse
   gfx_text(92, ty, value, &font_body, COLOR_WHITE);
 }
 
+typedef struct { const char *title, *label[2], *value[2], *say[3]; } setup_t;
+
+static void draw_setup(const setup_t *s, unsigned focus) {
+  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+  gfx_text(4, 4, s->title, &font_body, COLOR_WHITE);
+  for (int r = 0; r < 2; r++) setup_row(r, s->label[r], s->value[r], focus == (unsigned)r);
+  for (int l = 0; l < 3; l++) gfx_text(4, 92 + l * LINE_H, s->say[l], &font_body, COLOR_WHITE);
+  button(0, "Back", focus == SETUP_FOCUS_BACK);
+  button(1, "Start", focus == SETUP_FOCUS_START);
+}
+
+int setup_touch_at(int x, int y) {
+  if (on_button(0, x, y)) return SETUP_FOCUS_BACK;
+  if (on_button(1, x, y)) return SETUP_FOCUS_START;
+  if (x < 0 || x >= SCREEN_W || y < SETUP_ROW_Y || y >= SETUP_ROW_Y + 2 * SETUP_ROW_H) return -1;
+  return (y - SETUP_ROW_Y) / SETUP_ROW_H == 0 ? SETUP_FOCUS_FIRST : SETUP_FOCUS_SECOND;
+}
+
 static void put_ohms(char **p, char *end, unsigned ratio, unsigned i) {
   put_uint(p, end, transformer_resistor(ratio, i), 1);
   put(p, end, " ohm");
@@ -788,27 +809,11 @@ static void put_ohms(char **p, char *end, unsigned ratio, unsigned i) {
 void draw_transformer_setup(const ui_state_t *ui) {
   const transformer_t *t = &ui->transformer;
   char value[24], *p = value;
-  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
-  gfx_text(4, 4, "Test transformer", &font_body, COLOR_WHITE);
-  setup_row(0, "Ratio", transformer_ratio_name(t->ratio), ui->focus == TRANSFORMER_FOCUS_RATIO);
   put_ohms(&p, value + sizeof value, t->ratio, t->resistor);
   if (t->resistor == 0) put(&p, value + sizeof value, ", ideal");
-  setup_row(1, "Resistor", value, ui->focus == TRANSFORMER_FOCUS_RESISTOR);
-  gfx_text(4, 92, "Take the antenna wire off", &font_body, COLOR_WHITE);
-  gfx_text(4, 92 + LINE_H, "and put the resistor on its", &font_body, COLOR_WHITE);
-  gfx_text(4, 92 + 2 * LINE_H, "output; input to PORT 1.", &font_body, COLOR_WHITE);
-  gfx_text(4, 170, "Sweeps 1.8-54 MHz, through", &font_body, COLOR_NOTICE);
-  gfx_text(4, 170 + LINE_H, "restricted bands.", &font_body, COLOR_NOTICE);
-  gfx_text(4, 170 + 2 * LINE_H, "47 CFR 15.205(a): keep it brief", &font_body, COLOR_NOTICE);
-  button(0, "Back", ui->focus == TRANSFORMER_FOCUS_BACK);
-  button(1, "Start", ui->focus == TRANSFORMER_FOCUS_START);
-}
-
-int transformer_setup_touch_at(int x, int y) {
-  if (on_button(0, x, y)) return TRANSFORMER_FOCUS_BACK;
-  if (on_button(1, x, y)) return TRANSFORMER_FOCUS_START;
-  if (x < 0 || x >= SCREEN_W || y < SETUP_ROW_Y || y >= SETUP_ROW_Y + 2 * SETUP_ROW_H) return -1;
-  return (y - SETUP_ROW_Y) / SETUP_ROW_H == 0 ? TRANSFORMER_FOCUS_RATIO : TRANSFORMER_FOCUS_RESISTOR;
+  const setup_t s = {"Test transformer", {"Ratio", "Resistor"}, {transformer_ratio_name(t->ratio), value},
+                     {"Take the antenna wire off", "and put the resistor on its", "output; input to PORT 1."}};
+  draw_setup(&s, ui->focus);
 }
 
 // The result: two columns of five bands, a summary above, the app's notes below.
@@ -898,3 +903,138 @@ void draw_transformer_update(const ui_state_t *ui, transformer_view_t *shown, bo
 }
 
 bool transformer_back_at(int x, int y) { return on_button(0, x, y); }
+
+// The cable check's setup and result.
+static void put_tenths(char **p, char *end, uint32_t tenths, int places) {  // 1234, 2 places: "12.34"
+  uint32_t scale = places == 2 ? 100 : 10;
+  put_uint(p, end, tenths / scale, 1);
+  put(p, end, ".");
+  put_uint(p, end, tenths % scale, places);
+}
+
+void draw_cable_setup(const ui_state_t *ui) {
+  const cable_t *c = &ui->cable;
+  char coax[24], longest[12], *p = coax;
+  put(&p, coax + sizeof coax, cable_coax(c->coax));
+  put(&p, coax + sizeof coax, " ");
+  put_tenths(&p, coax + sizeof coax, cable_vf(c->coax), 2);
+  p = longest;
+  put_uint(&p, longest + sizeof longest, cable_longest_ft(c->longest), 1);
+  put(&p, longest + sizeof longest, " ft");
+  const setup_t s = {"Cable check", {"Coax", "Longest"}, {coax, longest},
+                     {"Take the antenna off the", "cable; leave its far end", "open or shorted."}};
+  draw_setup(&s, ui->focus);
+}
+
+void cable_view(const ui_state_t *ui, cable_view_t *v) {
+  const cable_t *c = &ui->cable;
+  memset(v, 0, sizeof *v);
+  v->coax = c->coax;
+  v->longest = c->longest;
+  v->swept = c->swept;
+  if (!c->swept) return;
+  v->end = c->end;
+  v->rough = c->rough && (c->end == CABLE_OPEN || c->end == CABLE_SHORT);
+  v->length_mm = c->end == CABLE_OPEN || c->end == CABLE_SHORT ? c->length_mm : 0;
+  for (unsigned i = 0; i < 4; i++) v->loss[i] = c->end == CABLE_NO_READING ? CABLE_LOSS_NONE : c->loss[i];
+}
+
+#define CABLE_LOSS_Y 152
+
+static void cable_line(int y, const char *text, color_t color) {
+  gfx_fill(0, y, SCREEN_W, LINE_H, COLOR_BLACK);
+  if (text) gfx_text(4, y, text, &font_body, color);
+}
+
+static void cable_summary(const cable_view_t *v) {
+  const char *first = "Sweeping", *second = NULL;
+  color_t color = COLOR_WHITE;
+  if (v->swept) switch (v->end) {
+    case CABLE_OPEN:    first = "Far end: open"; break;
+    case CABLE_SHORT:   first = "Far end: short"; break;
+    case CABLE_NO_ECHO: first = "No echo from the far end"; second = "Leave it open or short it"; color = COLOR_NOTICE; break;
+    case CABLE_TOO_LONG: first = "Couldn't measure:"; color = COLOR_NOTICE; break;
+    default:            first = "No reading"; color = COLOR_NOTICE;
+  }
+  char longer[24], *p = longer;
+  if (v->swept && v->end == CABLE_TOO_LONG) {
+    put(&p, longer + sizeof longer, "longer than ");
+    put_uint(&p, longer + sizeof longer, cable_longest_ft(v->longest), 1);
+    put(&p, longer + sizeof longer, " ft?");
+    second = longer;
+  }
+  cable_line(28, first, color);
+  if (second) gfx_text(4, 52, second, &font_body, color);  // where the length goes: cable_length clears it
+}
+
+static void cable_length(const cable_view_t *v) {
+  gfx_fill(0, 52, SCREEN_W, 74, COLOR_BLACK);  // the big number and the meters under it
+  if (!v->length_mm) return;
+  char feet[12], meters[16], *p = feet;
+  put_tenths(&p, feet + sizeof feet, (uint32_t)(((uint64_t)v->length_mm * 100u + 1524u) / 3048u), 1);
+  gfx_text(4, 52, feet, &font_big, COLOR_WHITE);
+  gfx_text(4 + gfx_text_width(feet, &font_big) + 6, 52 + font_big.height - font_body.height, "ft", &font_body, COLOR_WHITE);
+  p = meters;
+  put_tenths(&p, meters + sizeof meters, (v->length_mm + 5u) / 10u, 2);
+  put(&p, meters + sizeof meters, " m");
+  gfx_text(4, 102, meters, &font_body, COLOR_WHITE);
+}
+
+static void cable_loss(const cable_view_t *v, unsigned i) {
+  const int y = CABLE_LOSS_Y + (int)i * LINE_H;
+  gfx_fill(0, y, SCREEN_W, LINE_H, COLOR_BLACK);
+  if (v->loss[i] == CABLE_LOSS_NONE) return;
+  char mhz[8], db[16], *p = mhz;
+  put_uint(&p, mhz + sizeof mhz, cable_loss_hz(i) / 1000000u, 1);
+  put(&p, mhz + sizeof mhz, " MHz");
+  p = db;
+  put_tenths(&p, db + sizeof db, v->loss[i], 2);
+  put(&p, db + sizeof db, " dB");
+  gfx_text(12, y, mhz, &font_body, COLOR_WHITE);
+  gfx_text(96, y, db, &font_body, COLOR_WHITE);
+}
+
+static bool any_loss(const cable_view_t *v) {
+  for (unsigned i = 0; i < 4; i++) if (v->loss[i] != CABLE_LOSS_NONE) return true;
+  return false;
+}
+
+void draw_cable_view(const cable_view_t *before, const cable_view_t *now) {
+  if (before && (before->coax != now->coax || before->longest != now->longest)) before = NULL;
+  if (!before) {
+    char title[32], *p = title, *end = title + sizeof title;
+    gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+    put(&p, end, cable_coax(now->coax));
+    put(&p, end, ", VF ");
+    put_tenths(&p, end, cable_vf(now->coax), 2);
+    gfx_text(4, 4, title, &font_body, COLOR_WHITE);
+    // A longer cable aliases into a short, clean-looking one: the limit stays on screen (the app's last line).
+    char limit[16];
+    p = limit;
+    end = limit + sizeof limit;
+    put(&p, end, "to ");
+    put_uint(&p, end, cable_longest_ft(now->longest), 1);
+    put(&p, end, " ft");
+    gfx_text(SCREEN_W - 4 - gfx_text_width(limit, &font_body), 4, limit, &font_body, COLOR_NOTICE);
+    button(0, "Back", true);
+  }
+  const bool summary = !before || before->swept != now->swept || before->end != now->end;
+  if (summary || before->length_mm != now->length_mm) { cable_length(now); cable_summary(now); }  // that order
+  if (!before || any_loss(before) != any_loss(now))
+    cable_line(CABLE_LOSS_Y - LINE_H, any_loss(now) ? "Loss, one way:" : NULL, COLOR_WHITE);
+  for (unsigned i = 0; i < 4; i++)
+    if (!before || before->loss[i] != now->loss[i]) cable_loss(now, i);
+  if (!before || before->rough != now->rough)
+    cable_line(CABLE_LOSS_Y + 4 * LINE_H + 6, now->rough ? "Rough: not a clean open/short" : NULL, COLOR_NOTICE);
+}
+
+void draw_cable(const ui_state_t *ui) {
+  cable_view(ui, &scratch.cable);
+  draw_cable_view(NULL, &scratch.cable);
+}
+
+void draw_cable_update(const ui_state_t *ui, cable_view_t *shown, bool on_lcd) {
+  cable_view(ui, &scratch.cable);
+  draw_cable_view(on_lcd ? shown : NULL, &scratch.cable);
+  *shown = scratch.cable;
+}

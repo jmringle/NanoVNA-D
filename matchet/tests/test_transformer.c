@@ -8,7 +8,6 @@
 #include <string.h>
 
 #include "../sim/sim.h"
-#include "../restricted.h"
 #include "../ui/check.h"
 #include "../ui/gfx.h"
 #include "../ui/screens.h"
@@ -95,9 +94,8 @@ static void home_opens_the_setup_and_the_jog_turns_its_options(void) {
   CHECK(ui.screen == SCREEN_TRANSFORMER_SETUP, "Home's Test transformer: the setup");
   CHECK(shown(&ui, "1:1") && shown(&ui, "50 ohm, ideal"), "1:1 with its ideal 50 ohms first");
   CHECK(shown(&ui, "Take the antenna wire off") != NULL, "says to take the antenna off");
-  uint32_t lo, hi;
-  CHECK(restricted_overlap(TRANSFORMER_START, TRANSFORMER_STOP, &lo, &hi), "the sweep does touch a 15.205(a) band");
-  CHECK(shown(&ui, "47 CFR 15.205(a): keep it brief") != NULL, "1.8-54 MHz touches restricted bands: the rule");
+  // No restricted-band lines: no antenna is on, the sweep goes into a resistor (user, 2026-12-14).
+  CHECK(!shown(&ui, "47 CFR 15.205(a): keep it brief") && !shown(&ui, "restricted bands."), "no restricted-band warning");
   CHECK(lit(&ui, "Ratio") && sweeps_asked == 0, "Ratio lit, nothing sweeping");
   // Tilting turns the ratio (Home criterion 6), both ways and wrapping.
   controls_event(&ui, jog(UI_RIGHT));

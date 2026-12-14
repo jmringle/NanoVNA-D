@@ -94,10 +94,12 @@ void draw_check(const ui_state_t *ui);
 void draw_check_update(const ui_state_t *ui, check_view_t *shown, bool on_lcd);  // as draw_chart_update
 int check_touch_at(unsigned count, int x, int y);  // a row, or CHECK_FOCUS_BACK/_AGAIN(count), or -1
 
-// The transformer test: the setup (focus: the ratio, the resistor, Back, Start), then the live result.
-enum { TRANSFORMER_FOCUS_RATIO, TRANSFORMER_FOCUS_RESISTOR, TRANSFORMER_FOCUS_BACK, TRANSFORMER_FOCUS_START };
+// A test's setup: two options turned knob style, what to connect, the restricted-band rule, Back and Start.
+enum { SETUP_FOCUS_FIRST, SETUP_FOCUS_SECOND, SETUP_FOCUS_BACK, SETUP_FOCUS_START };
+int setup_touch_at(int x, int y);  // a SETUP_FOCUS_, or -1
+
+// The transformer test: the setup (the ratio, the resistor), then the live result.
 void draw_transformer_setup(const ui_state_t *ui);
-int transformer_setup_touch_at(int x, int y);  // a TRANSFORMER_FOCUS_, or -1
 enum { TRANSFORMER_WAITING, TRANSFORMER_READ, TRANSFORMER_NOTHING };
 typedef struct {
   uint16_t swr[TRANSFORMER_BANDS];
@@ -107,7 +109,19 @@ void transformer_view(const ui_state_t *ui, transformer_view_t *out);
 void draw_transformer_view(const transformer_view_t *before, const transformer_view_t *now);  // before NULL: all
 void draw_transformer(const ui_state_t *ui);
 void draw_transformer_update(const ui_state_t *ui, transformer_view_t *shown, bool on_lcd);  // as draw_chart_update
-bool transformer_back_at(int x, int y);  // the result's Back button
+bool transformer_back_at(int x, int y);  // a result's Back button (the transformer's and the cable's)
+
+// The cable check: the setup (the coax, the longest cable), then the live result.
+void draw_cable_setup(const ui_state_t *ui);
+typedef struct {
+  uint32_t length_mm;
+  uint16_t loss[4];
+  uint8_t coax, longest, end, rough, swept;
+} cable_view_t;
+void cable_view(const ui_state_t *ui, cable_view_t *out);
+void draw_cable_view(const cable_view_t *before, const cable_view_t *now);  // before NULL: the whole screen
+void draw_cable(const ui_state_t *ui);
+void draw_cable_update(const ui_state_t *ui, cable_view_t *shown, bool on_lcd);  // as draw_chart_update
 
 void format_mhz(char *out, size_t size, uint32_t hz);  // 6785500 is "6.7855", 108000000 is "108"
 

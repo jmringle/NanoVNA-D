@@ -4,34 +4,38 @@ CC ?= cc
 # ARM chips quietly give 0, so without it a Mac passes what CI's Linux crashes on.
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=undefined -fno-sanitize-recover=all
 OUT ?= build
-UI = ui/gfx.c ui/font_body.c ui/screens.c ui/controls.c ui/cal_ranges.c ui/tune.c ui/check.c ui/transformer.c ui/font_big.c tables.c restricted.c
+LDLIBS = -lm  # the cable check's atan2f and log10f: Linux keeps them in libm, macOS in libc
+UI = ui/gfx.c ui/font_body.c ui/screens.c ui/controls.c ui/cal_ranges.c ui/tune.c ui/check.c ui/transformer.c ui/cable.c ui/font_big.c tables.c restricted.c
 
-.PHONY: test sim-test tables-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test fast-math-test sim
-test: tables-test sim-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test fast-math-test
+.PHONY: test sim-test tables-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test cable-test fast-math-test sim
+test: tables-test sim-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test cable-test fast-math-test
 
 tables-test:
 	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_tables tests/test_tables.c restricted.c tables.c && $(OUT)/test_tables
 
 sim-test:
-	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_sim tests/test_sim.c sim/sim.c $(UI) && $(OUT)/test_sim
+	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_sim tests/test_sim.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_sim
 
 controls-test:
-	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_controls tests/test_controls.c sim/sim.c $(UI) && $(OUT)/test_controls
+	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_controls tests/test_controls.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_controls
 
 wizard-test:
-	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_wizard tests/test_wizard.c sim/sim.c $(UI) && $(OUT)/test_wizard
+	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_wizard tests/test_wizard.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_wizard
 
 tune-test:
-	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_tune tests/test_tune.c sim/sim.c $(UI) && $(OUT)/test_tune
+	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_tune tests/test_tune.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_tune
 
 chart-test:
-	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_chart tests/test_chart.c sim/sim.c $(UI) && $(OUT)/test_chart
+	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_chart tests/test_chart.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_chart
 
 check-test:
-	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_check tests/test_check.c sim/sim.c $(UI) && $(OUT)/test_check
+	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_check tests/test_check.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_check
 
 transformer-test:
-	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_transformer tests/test_transformer.c sim/sim.c $(UI) && $(OUT)/test_transformer
+	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_transformer tests/test_transformer.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_transformer
+
+cable-test:
+	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_cable tests/test_cable.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_cable
 
 # The screens' code as the NanoVNA builds it: NanoVNA-D's Makefile adds -ffast-math, under which the
 # compiler may assume no number is ever NaN or infinite and drop checks for them. The tests themselves
@@ -39,8 +43,8 @@ transformer-test:
 fast-math-test:
 	mkdir -p $(OUT)/fast-math
 	cd $(OUT)/fast-math && $(CC) $(CFLAGS) -ffast-math -c $(addprefix $(CURDIR)/,$(UI))
-	for t in tune chart check transformer controls wizard; do \
-	  $(CC) $(CFLAGS) -o $(OUT)/fast-math/test_$$t tests/test_$$t.c sim/sim.c $(OUT)/fast-math/*.o || exit 1; \
+	for t in tune chart check transformer cable controls wizard; do \
+	  $(CC) $(CFLAGS) -o $(OUT)/fast-math/test_$$t tests/test_$$t.c sim/sim.c $(OUT)/fast-math/*.o $(LDLIBS) || exit 1; \
 	  echo "fast math:"; $(OUT)/fast-math/test_$$t || exit 1; \
 	done
 
@@ -49,4 +53,4 @@ lcd-map-test:
 
 # Every screen and path, as screenshots in $(OUT)/screens; fails on overlapping or off-screen text.
 sim:
-	mkdir -p $(OUT)/screens && $(CC) $(CFLAGS) -o $(OUT)/sim sim/main.c sim/sim.c $(UI) && $(OUT)/sim $(OUT)/screens
+	mkdir -p $(OUT)/screens && $(CC) $(CFLAGS) -o $(OUT)/sim sim/main.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/sim $(OUT)/screens

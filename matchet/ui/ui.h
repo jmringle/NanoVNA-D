@@ -13,7 +13,7 @@ typedef enum { ANTENNA_DIPOLE, ANTENNA_VERTICAL, ANTENNA_EFHW, ANTENNA_OTHER, AN
 #define ANTENNA_PRESETS 32  // room for every preset (tables.h's PRESET_COUNT; the chart test checks it)
 
 typedef enum { SCREEN_HOME, SCREEN_CHECK_MENU, SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_TUNE, SCREEN_CHART, SCREEN_CHECK,
-               SCREEN_TRANSFORMER_SETUP, SCREEN_TRANSFORMER } screen_t;
+               SCREEN_TRANSFORMER_SETUP, SCREEN_TRANSFORMER, SCREEN_CABLE_SETUP, SCREEN_CABLE } screen_t;
 typedef enum { UI_LEFT, UI_RIGHT, UI_PRESS, UI_TOUCH } ui_event_kind_t;
 typedef struct { ui_event_kind_t kind; int x, y; } ui_event_t;  // x, y: a touch, portrait screen pixels
 
@@ -69,6 +69,15 @@ typedef struct {
   uint16_t swr[TRANSFORMER_BANDS];  // hundredths of SWR (transformer.h's _NONE and _OVER)
 } transformer_t;
 
+// The cable check: the coax and longest cable picked (cable.h), and the last sweep's result.
+typedef struct {
+  uint8_t coax, longest;
+  bool swept, rough;   // rough: the phase is far from a line (not a plain open or short)
+  uint8_t end;         // cable.h's CABLE_OPEN ...
+  uint32_t length_mm;  // 0: not measured
+  uint16_t loss[4];    // one way at 7, 14, 28, 50 MHz, hundredths of a dB (CABLE_LOSS_NONE)
+} cable_t;
+
 typedef struct {
   screen_t screen;
   unsigned selected;     // the preset, an index into presets[] (tables.h)
@@ -84,6 +93,7 @@ typedef struct {
   bool list_back;        // the preset list: its Back row highlighted, not the preset
   check_t check;         // Antenna Check
   transformer_t transformer;  // the transformer test
+  cable_t cable;              // the cable check
   const nanovna_ops_t *ops;
 } ui_state_t;
 

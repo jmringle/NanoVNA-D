@@ -5,6 +5,8 @@
 #include "../ui/check.h"
 #include "../ui/screens.h"
 #include "../ui/transformer.h"
+#include "../ui/cable.h"
+#include <math.h>
 #include "../ui/ui.h"
 #include "../tables.h"
 #include "../ui/cal_ranges.h"
@@ -218,7 +220,7 @@ static unsigned transformer(const char *folder) {
     ui.transformer.ratio = 3;
     ui.transformer.resistor = (uint8_t)pick;
     ui.screen = SCREEN_TRANSFORMER_SETUP;
-    ui.focus = TRANSFORMER_FOCUS_START;
+    ui.focus = SETUP_FOCUS_START;
     press(&ui);
     snprintf(name, sizeof name, "transformer-%u-waiting", pick); shot(&ui, folder, name); shots++;
     for (unsigned kind = 0; kind < 4; kind++) {
@@ -234,13 +236,53 @@ static unsigned transformer(const char *folder) {
   return shots;
 }
 
+// The cable check: Home's button, the setup with each coax and length, the result waiting, open, short,
+// no echo, rough, too long and no reading.
+static unsigned cable(const char *folder) {
+  ui_state_t ui;
+  char name[64];
+  static float g[TUNE_POINTS][2];
+  unsigned shots = 0;
+  controls_init(&ui, &sim_ops);
+  for (int i = 0; i < 3; i++) right(&ui);
+  shot(&ui, folder, "cable-home"); shots++;
+  press(&ui);
+  for (unsigned c = 0; c < CABLE_COAXES; c++) {
+    snprintf(name, sizeof name, "cable-setup-coax-%u", c); shot(&ui, folder, name); shots++;
+    right(&ui);
+  }
+  press(&ui);
+  for (unsigned l = 0; l < CABLE_LONGESTS; l++) {
+    snprintf(name, sizeof name, "cable-setup-longest-%u", l); shot(&ui, folder, name); shots++;
+    right(&ui);
+  }
+  press(&ui);
+  shot(&ui, folder, "cable-setup-start"); shots++;
+  press(&ui);
+  shot(&ui, folder, "cable-waiting"); shots++;
+  const uint32_t stop = cable_stop(ui.cable.coax, ui.cable.longest);
+  for (unsigned kind = 0; kind < 6; kind++) {  // 32.8 ft open, short, no echo, rough, far too long, no reading
+    for (unsigned i = 0; i < TUNE_POINTS; i++) {
+      const float f = (float)CABLE_START + (float)(stop - CABLE_START) * (float)i / 100.0f;
+      const float meters = kind == 4 ? 400.0f : 10.0f, a = kind == 2 ? 0.1f : 0.9f;
+      float ph = -4.0f * 3.14159265f * f * meters / (0.66f * 299792458.0f) + (kind == 1 ? 3.14159265f : 0.0f);
+      if (kind == 3) ph += i % 2 ? 0.4f : -0.4f;
+      g[i][0] = kind == 5 ? 0.0f / 0.0f : a * cosf(ph);
+      g[i][1] = kind == 5 ? 0.0f : a * sinf(ph);
+    }
+    controls_sweep(&ui, (const float (*)[2])g, TUNE_POINTS);
+    snprintf(name, sizeof name, "cable-result-%u", kind); shot(&ui, folder, name); shots++;
+  }
+  return shots;
+}
+
 // Every path so far, with the jog alone: down the list, opening each preset and coming back.
 int main(int argc, char **argv) {
   if (argc != 2) { fprintf(stderr, "usage: sim <output folder>\n"); return 2; }
   ui_state_t ui;
   unsigned screens = 0;
   controls_init(&ui, &sim_ops);  // Home, each button lit
-  for (unsigned i = 0; i < 3; i++) {
+  for (unsigned i = 0; i < 4; i++) {
     char name[64];
     snprintf(name, sizeof name, "home-%u", i);
     shot(&ui, argv[1], name);
@@ -270,6 +312,7 @@ int main(int argc, char **argv) {
   for (unsigned i = 0; i < PRESET_COUNT; i++) screens += chart(i, argv[1]);  // 160m: a failed save
   screens += check(CHECK_HF, argv[1]) + check(CHECK_VHF, argv[1]);
   screens += transformer(argv[1]);
+  screens += cable(argv[1]);
   printf("%s: %u screens\n", failures ? "FAILED" : "ok", screens);
   return failures ? 1 : 0;
 }
