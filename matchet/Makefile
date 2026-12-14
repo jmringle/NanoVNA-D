@@ -2,7 +2,7 @@
 CC ?= cc
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O1
 OUT ?= build
-UI = ui/gfx.c ui/font_body.c ui/screens.c ui/ui.c tables.c restricted.c
+UI = ui/gfx.c ui/font_body.c ui/screens.c ui/controls.c tables.c restricted.c
 
 .PHONY: test sim-test tables-test controls-test sim
 test: tables-test sim-test controls-test

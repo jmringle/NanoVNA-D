@@ -15,6 +15,9 @@ jobs:
       # Arm's GCC 8-2018-q4, the toolchain NanoVNA-D's README links and its old CircleCI build used (8.2).
       # Ubuntu's GCC 13 built a v1.2.46 that froze a real NanoVNA-H (blank screen, serial dead) while
       # DiSlord's official v1.2.46 file ran fine. The SHA-256 was taken from Arm's download on 2026-12-13.
+      # Locally (macOS, Rosetta): gcc-arm-none-eabi-8-2018-q4-major-mac.tar.bz2 from the same Arm folder, SHA-256
+      # 0b528ed24db9f0fa39e5efdae9bcfc56bf9e07555cb267c70ff3fee84ec98460 as downloaded (Arm's page lists no checksum
+      # for it), unpacked into .toolchain/ (ignored). It built an H.bin identical to this job's (2026-12-14).
       - name: ARM compiler (Arm GNU Toolchain 8-2018-q4, pinned)
         run: |
           curl -fsSL -o gcc.tar.bz2 https://developer.arm.com/-/media/Files/downloads/gnu-rm/8-2018q4/gcc-arm-none-eabi-8-2018-q4-major-linux.tar.bz2

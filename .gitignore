@@ -9,3 +9,7 @@ python
 TAGS
 .emacs-dirvars
 *png
+
+# The local Arm compiler (matchet: see .github/workflows/firmware.yml for the pinned version)
+.toolchain/
+build-matchet/

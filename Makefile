@@ -160,6 +160,16 @@ CSRC = $(STARTUPSRC) \
        usbcfg.c \
        main.c common.c si5351.c tlv320aic3204.c dsp.c plot.c ui.c lcd.c data_storage.c hardware.c vna_math.c
 
+# MATCHET_UI=1: Matchet's screens (matchet/) in place of NanoVNA-D's (ui.c, plot.c and their fonts). Build it
+# into its own folder: make TARGET=F072 MATCHET_UI=1 BUILDDIR=build-matchet
+ifeq ($(MATCHET_UI),1)
+  CSRC := $(filter-out plot.c ui.c fonts/%,$(CSRC)) \
+          matchet/firmware/shim.c matchet/firmware/input.c matchet/firmware/gfx_lcd.c \
+          matchet/ui/gfx.c matchet/ui/font_body.c matchet/ui/screens.c matchet/ui/controls.c \
+          matchet/tables.c matchet/restricted.c
+  UDEFS += -DMATCHET_UI
+endif
+
 # C++ sources that can be compiled in ARM or THUMB mode depending on the global
 # setting.
 CPPSRC =

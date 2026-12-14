@@ -1,4 +1,4 @@
-/* Matchet's screens as a state machine: events change the state (no drawing, no hardware), ui_draw draws
+/* Matchet's screens as a state machine: events change the state (no drawing, no hardware), controls_draw draws
  * it. The NanoVNA and the simulator feed it the same events: jog left, right, press, and touch. */
 #ifndef MATCHET_UI_H
 #define MATCHET_UI_H
@@ -12,8 +12,8 @@ typedef struct {
   unsigned selected;  // the preset, an index into presets[] (tables.h)
 } ui_state_t;
 
-void ui_init(ui_state_t *ui);
-void ui_event(ui_state_t *ui, ui_event_t event);
-void ui_draw(const ui_state_t *ui);
+void controls_init(ui_state_t *ui);
+void controls_event(ui_state_t *ui, ui_event_t event);
+void controls_draw(const ui_state_t *ui);
 
 #endif

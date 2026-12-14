@@ -4,7 +4,7 @@
 #include "screens.h"
 #include "../tables.h"
 
-void ui_init(ui_state_t *ui) { *ui = (ui_state_t){.screen = SCREEN_PRESETS, .selected = 0}; }
+void controls_init(ui_state_t *ui) { *ui = (ui_state_t){.screen = SCREEN_PRESETS, .selected = 0}; }
 
 static void on_list(ui_state_t *ui, ui_event_t e) {
   switch (e.kind) {
@@ -24,13 +24,13 @@ static void on_detail(ui_state_t *ui, ui_event_t e) {
     ui->screen = SCREEN_PRESETS;
 }
 
-void ui_event(ui_state_t *ui, ui_event_t e) {
+void controls_event(ui_state_t *ui, ui_event_t e) {
   if (ui->selected >= PRESET_COUNT) ui->selected = 0;
   if (ui->screen == SCREEN_PRESETS) on_list(ui, e);
   else on_detail(ui, e);
 }
 
-void ui_draw(const ui_state_t *ui) {
+void controls_draw(const ui_state_t *ui) {
   if (ui->screen == SCREEN_PRESETS) draw_preset_list(&(preset_list_t){.selected = ui->selected});
   else draw_preset_detail(ui->selected);
 }
