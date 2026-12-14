@@ -1,10 +1,16 @@
 /* Matchet's screens, each drawn from plain data (no hardware calls), so the NanoVNA and the simulator run
- * the same code. */
+ * the same code. Each screen's layout also answers where a touch lands, so touch and drawing agree. */
 #ifndef MATCHET_SCREENS_H
 #define MATCHET_SCREENS_H
+
+#include <stdbool.h>
 
 typedef struct { unsigned selected; } preset_list_t;  // an index into presets[] (tables.h)
 
 void draw_preset_list(const preset_list_t *list);
+int preset_list_row_at(unsigned selected, int x, int y);  // the preset under a touch, or -1
+
+void draw_preset_detail(unsigned preset);
+bool preset_detail_back_at(int x, int y);                  // is the touch on Back?
 
 #endif

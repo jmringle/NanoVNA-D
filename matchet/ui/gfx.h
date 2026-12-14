@@ -13,6 +13,7 @@ typedef uint16_t color_t;  // RGB565, as the NanoVNA's LCD takes it
 #define COLOR_BLACK    RGB565(0, 0, 0)
 #define COLOR_WHITE    RGB565(255, 255, 255)
 #define COLOR_SELECTED RGB565(0, 90, 200)
+#define COLOR_NOTICE   RGB565(255, 200, 0)
 
 // A bitmap font: `count` glyphs from character `first`, each `height` bytes, one per row, leftmost pixel in
 // bit 7. The first byte's low 3 bits are 8 minus the glyph's width (NanoVNA-D's font convention).
