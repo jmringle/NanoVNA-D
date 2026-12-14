@@ -4,6 +4,7 @@
 #include "sim.h"
 #include "../ui/ui.h"
 #include "../tables.h"
+#include "../ui/cal_ranges.h"
 
 static int failures = 0;
 
@@ -16,11 +17,55 @@ static void shot(const ui_state_t *ui, const char *folder, const char *name) {
   if (!sim_save_bmp(path)) { failures++; printf("FAIL %s: couldn't write %s\n", name, path); }
 }
 
+// A fake NanoVNA for the wizard: answers with each verdict in turn, then saves (or fails to, on request).
+static const cal_verdict_t verdicts[] = {MEASURED, READS_LIKE_OPEN, READS_LIKE_SHORT, READS_LIKE_LOAD, MEASURE_FAILED};
+static unsigned next_verdict = 0;
+static bool save_ok = true;
+static cal_verdict_t sim_measure(standard_t s, uint32_t a, uint32_t b) {
+  (void)s; (void)a; (void)b;
+  return next_verdict < sizeof verdicts / sizeof verdicts[0] ? verdicts[next_verdict++] : MEASURED;
+}
+static bool sim_save(unsigned slot, uint32_t a, uint32_t b) { (void)slot; (void)a; (void)b; return save_ok; }
+static void sim_cancel(void) {}
+static const cal_ops_t sim_ops = {sim_measure, sim_save, sim_cancel};
+
+static void press(ui_state_t *ui) { controls_event(ui, (ui_event_t){.kind = UI_PRESS}); }
+static void right(ui_state_t *ui) { controls_event(ui, (ui_event_t){.kind = UI_RIGHT}); }
+
+// The wizard for one preset, with the jog alone: every range on the list, then its own sweep's slot, each
+// step and each wrong-part message, and the done screen.
+static unsigned wizard(unsigned preset, const char *folder, bool saves) {
+  ui_state_t ui;
+  char name[64];
+  unsigned shots = 0;
+  controls_init(&ui, &sim_ops);
+  ui.selected = preset;
+  press(&ui);
+  right(&ui);
+  snprintf(name, sizeof name, "cal-%02u-detail", preset); shot(&ui, folder, name); shots++;
+  press(&ui);
+  for (unsigned r = 0; r <= CAL_RANGE_COUNT; r++) {
+    while (ui.focus > r) controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
+    while (ui.focus < r) right(&ui);
+    snprintf(name, sizeof name, "cal-%02u-range-%u", preset, r); shot(&ui, folder, name); shots++;
+  }
+  controls_event(&ui, (ui_event_t){.kind = UI_LEFT});  // the one-band slot
+  press(&ui);
+  next_verdict = 1;  // a wrong part of each kind, a failed sweep, then measured
+  save_ok = saves;
+  for (unsigned i = 0; ui.screen == SCREEN_CAL_STEP && i < 16; i++) {
+    snprintf(name, sizeof name, "cal-%02u-step-%02u", preset, i); shot(&ui, folder, name); shots++;
+    press(&ui);
+  }
+  snprintf(name, sizeof name, "cal-%02u-done", preset); shot(&ui, folder, name); shots++;
+  return shots;
+}
+
 // Every path so far, with the jog alone: down the list, opening each preset and coming back.
 int main(int argc, char **argv) {
   if (argc != 2) { fprintf(stderr, "usage: sim <output folder>\n"); return 2; }
   ui_state_t ui;
-  controls_init(&ui);
+  controls_init(&ui, NULL);
   unsigned screens = 0;
   for (unsigned i = 0; i < PRESET_COUNT; i++) {
     char name[64];
@@ -33,6 +78,7 @@ int main(int argc, char **argv) {
     controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
     screens += 2;
   }
+  for (unsigned i = 0; i < PRESET_COUNT; i++) screens += wizard(i, argv[1], i != 0);  // 160m: a failed save
   printf("%s: %u screens\n", failures ? "FAILED" : "ok", screens);
   return failures ? 1 : 0;
 }

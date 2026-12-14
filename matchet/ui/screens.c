@@ -3,14 +3,15 @@
 #include "gfx.h"
 #include "../restricted.h"
 #include "../tables.h"
+#include "cal_ranges.h"
 
 #define ROW_H 24  // the 21 px line plus room for the highlight
 #define TITLE_H 28
 #define LINE_H 22
-#define BACK_X 8
-#define BACK_Y (SCREEN_H - 40)
-#define BACK_W 80
-#define BACK_H 32
+#define BUTTON_Y (SCREEN_H - 40)
+#define BUTTON_W 108
+#define BUTTON_H 32
+static const int button_x[2] = {8, 124};
 
 static unsigned list_rows(void) { return (SCREEN_H - TITLE_H) / ROW_H; }
 
@@ -75,30 +76,147 @@ static void mhz_range(char *out, size_t size, uint32_t low, uint32_t high) {
   put(&p, end, " MHz");
 }
 
-// One preset: its name and sweep, the restricted-band notice if the sweep touches one, and Back.
-void draw_preset_detail(unsigned preset) {
+// The restricted-band notice for start..stop, three lines from y, if the range touches one (a notice,
+// never a refusal).
+static void restricted_notice(int y, uint32_t start, uint32_t stop) {
+  uint32_t low, high;
+  if (!restricted_overlap(start, stop, &low, &high)) return;
+  char line[48];
+  mhz_range(line, sizeof line, low, high);  // its own line: 156.52475-156.52525 is long
+  gfx_text(4, y, "Restricted band", &font_body, COLOR_NOTICE);
+  gfx_text(4, y + LINE_H, line, &font_body, COLOR_NOTICE);
+  gfx_text(4, y + 2 * LINE_H, "47 CFR 15.205(a): keep it brief", &font_body, COLOR_NOTICE);
+}
+
+static void button(int which, const char *label, bool focused) {
+  int x = button_x[which];
+  gfx_fill(x, BUTTON_Y, BUTTON_W, BUTTON_H, focused ? COLOR_SELECTED : COLOR_BUTTON);
+  gfx_text(x + (BUTTON_W - gfx_text_width(label, &font_body)) / 2, BUTTON_Y + (BUTTON_H - font_body.height) / 2,
+           label, &font_body, COLOR_WHITE);
+}
+
+static int button_at(int x, int y, int count) {
+  for (int i = 0; i < count; i++)
+    if (x >= button_x[i] && x < button_x[i] + BUTTON_W && y >= BUTTON_Y && y < BUTTON_Y + BUTTON_H) return i;
+  return -1;
+}
+
+// One preset: its name and sweep, the restricted-band notice if the sweep touches one, Back and Calibrate.
+void draw_preset_detail(unsigned preset, unsigned focus, bool can_calibrate) {
   const preset_t *p = &presets[preset < PRESET_COUNT ? preset : 0];
   char line[48];
   gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
   gfx_text(4, 4, p->name, &font_body, COLOR_WHITE);
   mhz_range(line, sizeof line, p->start, p->stop);
   gfx_text(4, 4 + 2 * LINE_H, line, &font_body, COLOR_WHITE);
-  uint32_t r_low, r_high;
-  if (restricted_overlap(p->start, p->stop, &r_low, &r_high)) {  // a notice, never a refusal
-    mhz_range(line, sizeof line, r_low, r_high);  // its own line: 156.52475-156.52525 is long
-    gfx_text(4, 4 + 4 * LINE_H, "Restricted band", &font_body, COLOR_NOTICE);
-    gfx_text(4, 4 + 5 * LINE_H, line, &font_body, COLOR_NOTICE);
-    gfx_text(4, 4 + 6 * LINE_H, "47 CFR 15.205(a): keep it brief", &font_body, COLOR_NOTICE);
-  }
-  gfx_fill(BACK_X, BACK_Y, BACK_W, BACK_H, COLOR_SELECTED);  // Back has the focus: press returns
-  const char *back = "Back";
-  gfx_text(BACK_X + (BACK_W - gfx_text_width(back, &font_body)) / 2, BACK_Y + (BACK_H - font_body.height) / 2,
-           back, &font_body, COLOR_WHITE);
+  restricted_notice(4 + 4 * LINE_H, p->start, p->stop);
+  button(0, "Back", focus == 0);
+  if (can_calibrate) button(1, "Calibrate", focus == 1);
 }
 
-bool preset_detail_back_at(int x, int y) {
-  return x >= BACK_X && x < BACK_X + BACK_W && y >= BACK_Y && y < BACK_Y + BACK_H;
+int preset_detail_button_at(int x, int y, bool can_calibrate) { return button_at(x, y, can_calibrate ? 2 : 1); }
+
+// A range's name as shown: "HF", or "40m only" for the one-band slot.
+static void range_label(char *out, size_t size, unsigned range, unsigned preset) {
+  char *p = out, *end = out + size;
+  put(&p, end, cal_range(range, preset).name);
+  if (range == CAL_RANGE_ONE_BAND) put(&p, end, " only");
 }
+
+// The calibration ranges, then Cancel; under them the focused range's frequencies and any notice.
+void draw_cal_range(unsigned preset, unsigned focus) {
+  char line[48];
+  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+  gfx_text(4, 4, "Calibrate", &font_body, COLOR_WHITE);
+  for (unsigned i = 0; i <= CAL_RANGE_COUNT; i++) {
+    int y = TITLE_H + (int)i * ROW_H;
+    if (i == focus) gfx_fill(0, y, SCREEN_W, ROW_H, COLOR_SELECTED);
+    if (i < CAL_RANGE_COUNT) range_label(line, sizeof line, i, preset);
+    gfx_text(8, y + (ROW_H - font_body.height) / 2, i < CAL_RANGE_COUNT ? line : "Cancel", &font_body, COLOR_WHITE);
+  }
+  if (focus >= CAL_RANGE_COUNT) return;
+  cal_range_t r = cal_range(focus, preset);
+  int y = TITLE_H + (CAL_RANGE_COUNT + 1) * ROW_H + 8;
+  mhz_range(line, sizeof line, r.start, r.stop);
+  gfx_text(4, y, line, &font_body, COLOR_WHITE);
+  restricted_notice(y + LINE_H + 4, r.start, r.stop);
+}
+
+int cal_range_row_at(int x, int y) {
+  if (x < 0 || x >= SCREEN_W || y < TITLE_H) return -1;
+  int row = (y - TITLE_H) / ROW_H;
+  return row <= CAL_RANGE_COUNT ? row : -1;
+}
+
+// An arrow up to the port, its shaft centered on x (the port's place on the case is checked on the unit).
+static void arrow_up(int x, int top) {
+  for (int i = 0; i < 12; i++) gfx_fill(x - i, top + i, 2 * i + 1, 1, COLOR_WHITE);
+  gfx_fill(x - 3, top + 12, 7, 24, COLOR_WHITE);
+}
+
+static const char *const standard_names[] = {"OPEN", "SHORT", "LOAD"};
+
+// One step: which part goes on PORT 1, and what the last try read like if it wasn't taken.
+void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_verdict_t verdict, unsigned focus) {
+  char line[48], *p = line, *end = line + sizeof line;
+  const unsigned s = standard <= STANDARD_LOAD ? standard : STANDARD_OPEN;
+  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+  range_label(line, sizeof line, range, preset);
+  gfx_text(4, 4, line, &font_body, COLOR_WHITE);
+  p = line;
+  put(&p, end, "Step ");
+  put_uint(&p, end, s + 1, 1);
+  put(&p, end, " of 3");
+  gfx_text(4, 4 + LINE_H, line, &font_body, COLOR_WHITE);
+  arrow_up(SCREEN_W / 2, 58);
+  const char *port = "PORT 1 (CH0)";
+  gfx_text((SCREEN_W - gfx_text_width(port, &font_body)) / 2, 98, port, &font_body, COLOR_WHITE);
+  p = line;
+  put(&p, end, "Attach the ");
+  put(&p, end, standard_names[s]);
+  gfx_text(4, 140, line, &font_body, COLOR_WHITE);
+  gfx_text(4, 140 + LINE_H, "then press Measure", &font_body, COLOR_WHITE);
+  const char *first = NULL, *second = "Check the part, try again";
+  switch (verdict) {
+    case READS_LIKE_OPEN:  first = "That reads like an OPEN"; second = "(or nothing attached)"; break;
+    case READS_LIKE_SHORT: first = "That reads like a SHORT"; break;
+    case READS_LIKE_LOAD:  first = "That reads like a LOAD"; break;
+    case MEASURE_FAILED:   first = "Measuring didn't finish"; second = "Press Measure to try again"; break;
+    case MEASURED:         break;
+  }
+  if (first) {
+    gfx_text(4, 196, first, &font_body, COLOR_NOTICE);
+    gfx_text(4, 196 + LINE_H, second, &font_body, COLOR_NOTICE);
+  }
+  button(0, "Measure", focus == 0);
+  button(1, "Cancel", focus == 1);
+}
+
+int cal_step_button_at(int x, int y) { return button_at(x, y, 2); }
+
+void draw_cal_done(unsigned range, unsigned preset, bool saved) {
+  char line[48], *p = line, *end = line + sizeof line;
+  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+  if (saved) {
+    put(&p, end, "Saved: ");
+    range_label(p, (size_t)(end - p), range, preset);
+    gfx_text(4, 4, line, &font_body, COLOR_WHITE);
+    cal_range_t r = cal_range(range, preset);
+    mhz_range(line, sizeof line, r.start, r.stop);
+    gfx_text(4, 4 + LINE_H, line, &font_body, COLOR_WHITE);
+    p = line;
+    put(&p, end, "In slot ");
+    put_uint(&p, end, range + 1, 1);
+    gfx_text(4, 4 + 2 * LINE_H, line, &font_body, COLOR_WHITE);
+  } else {
+    gfx_text(4, 4, "Not saved", &font_body, COLOR_NOTICE);
+    gfx_text(4, 4 + LINE_H, "The calibration before", &font_body, COLOR_WHITE);
+    gfx_text(4, 4 + 2 * LINE_H, "is back in use", &font_body, COLOR_WHITE);
+  }
+  button(0, "OK", true);
+}
+
+bool cal_done_button_at(int x, int y) { return button_at(x, y, 1) == 0; }
 
 // One line of text from outside (the msg USB command), cut with "..." to fit between the margins.
 static void text_fitted(int y, const char *text, color_t color) {

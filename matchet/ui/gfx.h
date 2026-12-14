@@ -14,6 +14,7 @@ typedef uint16_t color_t;  // RGB565, red in the top bits (firmware/lcd_map.h sw
 #define COLOR_WHITE    COLOR_RGB565(255, 255, 255)
 #define COLOR_SELECTED COLOR_RGB565(0, 90, 200)
 #define COLOR_NOTICE   COLOR_RGB565(255, 200, 0)
+#define COLOR_BUTTON   COLOR_RGB565(60, 60, 60)
 
 // A 1-bit font (tools/font_from_ttf.py): `count` glyphs from character `first`, each `widths[i]` pixels
 // wide and `height` rows of `stride` bytes, the leftmost pixel in bit 7 of a row's first byte.

@@ -29,7 +29,7 @@ static const sim_text_t *drawn(const char *text) {
   return NULL;
 }
 
-static ui_state_t fresh(void) { ui_state_t ui; controls_init(&ui); return ui; }
+static ui_state_t fresh(void) { ui_state_t ui; controls_init(&ui, NULL); return ui; }
 static ui_event_t jog(ui_event_kind_t kind) { return (ui_event_t){.kind = kind}; }
 static ui_event_t touch(int x, int y) { return (ui_event_t){.kind = UI_TOUCH, .x = x, .y = y}; }
 

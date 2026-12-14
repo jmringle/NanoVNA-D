@@ -1,0 +1,257 @@
+/*
+ * The calibration wizard (Radio repo, matchet/docs/plans/handheld-ui.md, wizard criteria 1-3, 5, 6; seam 2):
+ *   make -C matchet wizard-test
+ * The hardware is a fake cal_ops_t: it records what the wizard asks for and answers with scripted
+ * verdicts. Ranges: the user's choice of 2026-12-14 (HF 1.7-56, VHF 78-232, UHF 410-482, LoRa/33cm
+ * 874-956 MHz, and one band).
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "../sim/sim.h"
+#include "../ui/ui.h"
+#include "../ui/cal_ranges.h"
+#include "../tables.h"
+
+static int failures = 0;
+#define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+                                             printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+// The fake hardware.
+static struct {
+  char calls[32][48];
+  unsigned count;
+  cal_verdict_t script[8];  // verdicts to answer, in order; MEASURED once they run out
+  unsigned scripted, used;
+  bool save_ok;
+} fake;
+
+static void call(const char *what) { if (fake.count < 32) snprintf(fake.calls[fake.count++], 48, "%s", what); }
+
+static cal_verdict_t fake_measure(standard_t s, uint32_t start, uint32_t stop) {
+  char c[48];
+  snprintf(c, sizeof c, "measure %s %u-%u", s == STANDARD_OPEN ? "open" : s == STANDARD_SHORT ? "short" : "load",
+           (unsigned)start, (unsigned)stop);
+  call(c);
+  return fake.used < fake.scripted ? fake.script[fake.used++] : MEASURED;
+}
+
+static bool fake_save(unsigned slot, uint32_t start, uint32_t stop) {
+  char c[48];
+  snprintf(c, sizeof c, "save %u %u-%u", slot, (unsigned)start, (unsigned)stop);
+  call(c);
+  return fake.save_ok;
+}
+
+static void fake_cancel(void) { call("cancel"); }
+
+static const cal_ops_t ops = {fake_measure, fake_save, fake_cancel};
+
+static void reset_fake(void) { memset(&fake, 0, sizeof fake); fake.save_ok = true; }
+
+static ui_event_t jog(ui_event_kind_t kind) { return (ui_event_t){.kind = kind}; }
+
+static bool on_screen(const ui_state_t *ui, const char *text) {
+  sim_clear();
+  controls_draw(ui);
+  for (unsigned i = 0; i < sim_text_count(); i++)
+    if (strcmp(sim_texts()[i].text, text) == 0) return true;
+  return false;
+}
+
+static const sim_text_t *drawn(const char *text) {
+  for (unsigned i = 0; i < sim_text_count(); i++)
+    if (strcmp(sim_texts()[i].text, text) == 0) return &sim_texts()[i];
+  return NULL;
+}
+
+static unsigned preset_index(const char *name) {
+  for (unsigned i = 0; i < PRESET_COUNT; i++)
+    if (strcmp(presets[i].name, name) == 0) return i;
+  printf("FAIL: no preset %s\n", name);
+  failures++;
+  return 0;
+}
+
+// The preset's detail screen, Calibrate focused (jog right) and pressed: the range list.
+static ui_state_t at_ranges(const char *preset) {
+  reset_fake();
+  ui_state_t ui;
+  controls_init(&ui, &ops);
+  ui.selected = preset_index(preset);
+  controls_event(&ui, jog(UI_PRESS));   // open the preset
+  controls_event(&ui, jog(UI_RIGHT));   // Back -> Calibrate
+  controls_event(&ui, jog(UI_PRESS));
+  return ui;
+}
+
+static void ranges_hold_the_presets_listed_with_them(void) {
+  struct { const char *preset, *range; } cases[] = {
+    {"160m", "HF"}, {"40m", "HF"}, {"6m", "HF"}, {"CB", "HF"},
+    {"FM broadcast", "VHF"}, {"Airband", "VHF"}, {"2m", "VHF"}, {"Marine VHF", "VHF"}, {"NOAA weather", "VHF"},
+    {"MURS", "VHF"}, {"1.25m", "VHF"},
+    {"70cm", "UHF"}, {"GMRS/FRS", "UHF"},
+    {"LoRa 915", "LoRa/33cm"}, {"33cm", "LoRa/33cm"},
+    {"ADS-B", NULL}, {"23cm", NULL},  // NULL: their own sweep, the one-band slot
+  };
+  for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    unsigned p = preset_index(cases[i].preset), r = cal_range_for_preset(p);
+    cal_range_t range = cal_range(r, p);
+    if (cases[i].range) {
+      CHECK(strcmp(range.name, cases[i].range) == 0, "%s: %s, want %s", cases[i].preset, range.name, cases[i].range);
+      CHECK(range.start <= presets[p].start && presets[p].stop <= range.stop, "%s inside %s", cases[i].preset, range.name);
+    } else {
+      CHECK(r == CAL_RANGE_ONE_BAND && range.start == presets[p].start && range.stop == presets[p].stop,
+            "%s: its own sweep in the last slot", cases[i].preset);
+    }
+  }
+  cal_range_t hf = cal_range(0, 0), lora = cal_range(3, 0);
+  CHECK(hf.start == 1700000 && hf.stop == 56000000, "HF is 1.7-56 MHz");
+  CHECK(lora.start == 874000000 && lora.stop == 956000000, "LoRa/33cm is 874-956 MHz");
+}
+
+static void calibrate_opens_on_the_range_for_the_preset(void) {
+  ui_state_t ui = at_ranges("2m");
+  CHECK(ui.screen == SCREEN_CAL_RANGE, "Calibrate on 2m opens the range list");
+  CHECK(strcmp(cal_range(ui.focus, ui.selected).name, "VHF") == 0, "on VHF");
+  CHECK(on_screen(&ui, "78-232 MHz"), "the focused range's frequencies are shown");
+  ui = at_ranges("ADS-B");
+  CHECK(ui.focus == CAL_RANGE_ONE_BAND, "ADS-B opens on its own sweep");
+  CHECK(on_screen(&ui, "ADS-B only"), "named for the preset");
+  controls_event(&ui, jog(UI_LEFT));
+  CHECK(strcmp(cal_range(ui.focus, ui.selected).name, "LoRa/33cm") == 0, "another range can be picked");
+}
+
+static void a_range_over_a_restricted_band_shows_the_notice(void) {
+  ui_state_t ui = at_ranges("2m");  // VHF 78-232 MHz takes in 108-121.94 MHz and others
+  CHECK(on_screen(&ui, "Restricted band"), "VHF: the notice");
+  ui = at_ranges("40m");
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_RIGHT));  // HF -> 40m only (6.7855-7.5145 MHz: clear)
+  CHECK(ui.focus == CAL_RANGE_ONE_BAND && !on_screen(&ui, "Restricted band"), "40m only: no notice");
+  CHECK(fake.count == 0, "showing a range measures nothing");
+}
+
+static void the_steps_go_open_short_load_then_save(void) {
+  ui_state_t ui = at_ranges("40m");
+  controls_event(&ui, jog(UI_PRESS));  // HF
+  CHECK(ui.screen == SCREEN_CAL_STEP && ui.standard == STANDARD_OPEN, "first: OPEN");
+  CHECK(on_screen(&ui, "Attach the OPEN") && on_screen(&ui, "PORT 1 (CH0)"), "says what to attach, and where");
+  controls_event(&ui, jog(UI_PRESS));  // Measure
+  CHECK(ui.standard == STANDARD_SHORT && on_screen(&ui, "Attach the SHORT"), "then SHORT");
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.standard == STANDARD_LOAD && on_screen(&ui, "Attach the LOAD"), "then LOAD");
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_CAL_DONE && ui.saved && on_screen(&ui, "Saved: HF"), "then saved");
+  CHECK(fake.count == 4, "three measurements and a save, got %u calls", fake.count);
+  CHECK(strcmp(fake.calls[0], "measure open 1700000-56000000") == 0, "%s", fake.calls[0]);
+  CHECK(strcmp(fake.calls[1], "measure short 1700000-56000000") == 0, "%s", fake.calls[1]);
+  CHECK(strcmp(fake.calls[2], "measure load 1700000-56000000") == 0, "%s", fake.calls[2]);
+  CHECK(strcmp(fake.calls[3], "save 0 1700000-56000000") == 0, "HF in slot 0: %s", fake.calls[3]);
+  controls_event(&ui, jog(UI_PRESS));  // OK
+  CHECK(ui.screen == SCREEN_PRESET_DETAIL && strcmp(presets[ui.selected].name, "40m") == 0, "back on 40m");
+}
+
+static void the_one_band_slot_saves_the_presets_own_sweep(void) {
+  ui_state_t ui = at_ranges("ADS-B");
+  for (int i = 0; i < 4; i++) controls_event(&ui, jog(UI_PRESS));
+  char want[48];
+  unsigned p = preset_index("ADS-B");
+  snprintf(want, sizeof want, "save 4 %u-%u", (unsigned)presets[p].start, (unsigned)presets[p].stop);
+  CHECK(fake.count == 4 && strcmp(fake.calls[3], want) == 0, "%s, want %s", fake.calls[3], want);
+  CHECK(on_screen(&ui, "Saved: ADS-B only"), "named for the preset");
+}
+
+static void a_wrong_part_is_named_and_not_taken(void) {
+  ui_state_t ui = at_ranges("40m");
+  controls_event(&ui, jog(UI_PRESS));  // HF
+  controls_event(&ui, jog(UI_PRESS));  // OPEN measured
+  fake.script[0] = READS_LIKE_OPEN;
+  fake.scripted = 1;
+  controls_event(&ui, jog(UI_PRESS));  // SHORT asked; reads like OPEN
+  CHECK(ui.screen == SCREEN_CAL_STEP && ui.standard == STANDARD_SHORT, "still on SHORT");
+  CHECK(on_screen(&ui, "That reads like an OPEN"), "says what it read like");
+  char why[160];
+  CHECK(sim_check(why, sizeof why), "fits: %s", why);
+  controls_event(&ui, jog(UI_PRESS));  // measured this time
+  CHECK(ui.standard == STANDARD_LOAD && !on_screen(&ui, "That reads like an OPEN"), "on to LOAD; message gone");
+  CHECK(strcmp(fake.calls[2], "measure short 1700000-56000000") == 0, "SHORT measured again: %s", fake.calls[2]);
+
+  ui = at_ranges("40m");
+  fake.script[0] = MEASURE_FAILED;
+  fake.script[1] = READS_LIKE_LOAD;
+  fake.script[2] = READS_LIKE_SHORT;
+  fake.scripted = 3;
+  controls_event(&ui, jog(UI_PRESS));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.standard == STANDARD_OPEN && on_screen(&ui, "Measuring didn't finish"), "a failed sweep: try again");
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(on_screen(&ui, "That reads like a LOAD"), "LOAD named");
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(on_screen(&ui, "That reads like a SHORT") && ui.standard == STANDARD_OPEN, "SHORT named, still OPEN");
+}
+
+static void cancel_puts_the_previous_calibration_back(void) {
+  // From the range list: nothing measured, nothing to put back.
+  ui_state_t ui = at_ranges("40m");
+  for (unsigned i = 0; i < CAL_RANGE_COUNT; i++) controls_event(&ui, jog(UI_RIGHT));  // past the ranges: Cancel
+  CHECK(on_screen(&ui, "Cancel"), "Cancel is a row");
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_PRESET_DETAIL && fake.count == 0, "back on the preset, nothing called");
+  // At each step: the calibration in use before is put back, nothing saved.
+  for (int step = 0; step < 3; step++) {
+    ui = at_ranges("40m");
+    controls_event(&ui, jog(UI_PRESS));
+    for (int i = 0; i < step; i++) controls_event(&ui, jog(UI_PRESS));
+    controls_event(&ui, jog(UI_RIGHT));  // Measure -> Cancel
+    controls_event(&ui, jog(UI_PRESS));
+    CHECK(ui.screen == SCREEN_PRESET_DETAIL, "step %d: cancelled", step);
+    CHECK(fake.count == (unsigned)step + (step > 0), "step %d: %u calls", step, fake.count);
+    CHECK(step == 0 || strcmp(fake.calls[fake.count - 1], "cancel") == 0, "step %d: put back", step);
+    for (unsigned i = 0; i < fake.count; i++) CHECK(strncmp(fake.calls[i], "save", 4) != 0, "never saved");
+  }
+}
+
+static void a_failed_save_says_so_and_puts_the_old_one_back(void) {
+  ui_state_t ui = at_ranges("40m");
+  fake.save_ok = false;
+  for (int i = 0; i < 4; i++) controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_CAL_DONE && !ui.saved && on_screen(&ui, "Not saved"), "says it wasn't saved");
+  CHECK(strcmp(fake.calls[fake.count - 1], "cancel") == 0, "the previous calibration is put back");
+}
+
+static void touch_does_what_the_jog_does(void) {
+  ui_state_t ui = at_ranges("40m");
+  on_screen(&ui, "");
+  const sim_text_t *vhf = drawn("VHF");
+  CHECK(vhf != NULL, "VHF row drawn");
+  if (vhf) controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = vhf->x + 2, .y = vhf->y + 2});
+  CHECK(ui.screen == SCREEN_CAL_STEP && ui.range == 1, "a tap on VHF picks it");
+  on_screen(&ui, "");
+  const sim_text_t *measure = drawn("Measure");
+  CHECK(measure != NULL, "Measure drawn");
+  if (measure) controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = measure->x + 2, .y = measure->y + 2});
+  CHECK(ui.standard == STANDARD_SHORT, "a tap on Measure measures");
+  on_screen(&ui, "");
+  const sim_text_t *cancel = drawn("Cancel");
+  if (cancel) controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = cancel->x + 2, .y = cancel->y + 2});
+  CHECK(ui.screen == SCREEN_PRESET_DETAIL && strcmp(fake.calls[fake.count - 1], "cancel") == 0, "a tap on Cancel");
+  controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = 5, .y = 5});
+  CHECK(ui.screen == SCREEN_PRESET_DETAIL, "a tap on nothing does nothing");
+}
+
+int main(void) {
+  ranges_hold_the_presets_listed_with_them();
+  calibrate_opens_on_the_range_for_the_preset();
+  a_range_over_a_restricted_band_shows_the_notice();
+  the_steps_go_open_short_load_then_save();
+  the_one_band_slot_saves_the_presets_own_sweep();
+  a_wrong_part_is_named_and_not_taken();
+  cancel_puts_the_previous_calibration_back();
+  a_failed_save_says_so_and_puts_the_old_one_back();
+  touch_does_what_the_jog_does();
+  printf("%s\n", failures ? "FAILED" : "ok: wizard tests");
+  return failures ? 1 : 0;
+}

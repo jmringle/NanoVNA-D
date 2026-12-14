@@ -363,7 +363,7 @@ void ui_init(void) {
 #ifdef  __LCD_BRIGHTNESS__
   lcd_setBrightness(config._brightness);
 #endif
-  controls_init(&state);
+  controls_init(&state, NULL);  // no calibration until the NanoVNA's cal_ops are written
   redraw = true;
 }
 

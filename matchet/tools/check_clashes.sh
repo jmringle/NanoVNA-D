@@ -9,7 +9,7 @@ nm=arm-none-eabi-nm
 tmp=$(mktemp -d)
 trap 'rm -r "$tmp"' EXIT
 for o in "$1"/*.o; do $nm -g --defined-only "$o" | awk '{print $3}'; done | sort -u > "$tmp/stock"
-for name in gfx screens controls font_body tables restricted; do
+for name in gfx screens controls cal_ranges font_body tables restricted; do
   $nm -g --defined-only "$2/$name.o" | awk '{print $3}'
 done | sort -u > "$tmp/matchet"
 clashes=$(comm -12 "$tmp/stock" "$tmp/matchet")
