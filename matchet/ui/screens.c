@@ -1,17 +1,20 @@
 /* Matchet's screens. */
+#include <string.h>
 #include "screens.h"
 #include "gfx.h"
 #include "../restricted.h"
 #include "../tables.h"
 #include "cal_ranges.h"
+#include "tune.h"
 
 #define ROW_H 24  // the 21 px line plus room for the highlight
 #define TITLE_H 28
 #define LINE_H 22
-#define BUTTON_Y (SCREEN_H - 40)
-#define BUTTON_W 108
 #define BUTTON_H 32
-static const int button_x[2] = {8, 124};
+// Buttons: 0 and 1 along the bottom, 2 the width of both, just above them.
+static const struct { int x, y, w; } buttons[3] = {
+  {8, SCREEN_H - 40, 108}, {124, SCREEN_H - 40, 108}, {8, SCREEN_H - 80, 224},
+};
 
 static unsigned list_rows(void) { return (SCREEN_H - TITLE_H) / ROW_H; }
 
@@ -89,20 +92,25 @@ static void restricted_notice(int y, uint32_t start, uint32_t stop) {
 }
 
 static void button(int which, const char *label, bool focused) {
-  int x = button_x[which];
-  gfx_fill(x, BUTTON_Y, BUTTON_W, BUTTON_H, focused ? COLOR_SELECTED : COLOR_BUTTON);
-  gfx_text(x + (BUTTON_W - gfx_text_width(label, &font_body)) / 2, BUTTON_Y + (BUTTON_H - font_body.height) / 2,
+  int x = buttons[which].x, y = buttons[which].y, w = buttons[which].w;
+  gfx_fill(x, y, w, BUTTON_H, focused ? COLOR_SELECTED : COLOR_BUTTON);
+  gfx_text(x + (w - gfx_text_width(label, &font_body)) / 2, y + (BUTTON_H - font_body.height) / 2,
            label, &font_body, COLOR_WHITE);
+}
+
+static bool on_button(int which, int x, int y) {
+  return x >= buttons[which].x && x < buttons[which].x + buttons[which].w &&
+         y >= buttons[which].y && y < buttons[which].y + BUTTON_H;
 }
 
 static int button_at(int x, int y, int count) {
   for (int i = 0; i < count; i++)
-    if (x >= button_x[i] && x < button_x[i] + BUTTON_W && y >= BUTTON_Y && y < BUTTON_Y + BUTTON_H) return i;
+    if (on_button(i, x, y)) return i;
   return -1;
 }
 
-// One preset: its name and sweep, the restricted-band notice if the sweep touches one, Back and Calibrate.
-void draw_preset_detail(unsigned preset, unsigned focus, bool can_calibrate) {
+// One preset: its name and sweep, the restricted-band notice if the sweep touches one, and its buttons.
+void draw_preset_detail(unsigned preset, unsigned focus, bool can_tune, bool can_calibrate) {
   const preset_t *p = &presets[preset < PRESET_COUNT ? preset : 0];
   char line[48];
   gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
@@ -110,11 +118,17 @@ void draw_preset_detail(unsigned preset, unsigned focus, bool can_calibrate) {
   mhz_range(line, sizeof line, p->start, p->stop);
   gfx_text(4, 4 + 2 * LINE_H, line, &font_body, COLOR_WHITE);
   restricted_notice(4 + 4 * LINE_H, p->start, p->stop);
-  button(0, "Back", focus == 0);
-  if (can_calibrate) button(1, "Calibrate", focus == 1);
+  button(0, "Back", focus == BUTTON_BACK);
+  if (can_tune) button(1, "Tune", focus == BUTTON_TUNE);
+  if (can_calibrate) button(2, "Calibrate", focus == BUTTON_CALIBRATE);
 }
 
-int preset_detail_button_at(int x, int y, bool can_calibrate) { return button_at(x, y, can_calibrate ? 2 : 1); }
+int preset_detail_button_at(int x, int y, bool can_tune, bool can_calibrate) {
+  if (on_button(0, x, y)) return BUTTON_BACK;
+  if (can_tune && on_button(1, x, y)) return BUTTON_TUNE;
+  if (can_calibrate && on_button(2, x, y)) return BUTTON_CALIBRATE;
+  return -1;
+}
 
 // A range's name as shown: "HF", or "40m only" for the one-band slot.
 static void range_label(char *out, size_t size, unsigned range, unsigned preset) {
@@ -245,3 +259,53 @@ void draw_dfu(void) {
   gfx_text(4, 4, "Firmware update mode", &font_body, COLOR_WHITE);
   gfx_text(4, 4 + 2 * LINE_H, "Power off and on to leave", &font_body, COLOR_WHITE);
 }
+
+// Tune Mode: the lowest SWR big, where it is and which way to trim, then the SWR under the cursor.
+void draw_tune(unsigned preset, const tune_t *tune) {
+  const preset_t *p = &presets[preset < PRESET_COUNT ? preset : 0];
+  char line[48], value[8], *q = line, *end = line + sizeof line;
+  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+  put(&q, end, p->name);
+  put(&q, end, ": Tune");
+  gfx_text(4, 4, line, &font_body, COLOR_WHITE);
+  uint32_t low, high;
+  if (restricted_overlap(p->start, p->stop, &low, &high))
+    gfx_text(4, 4 + LINE_H, "Restricted band: keep it brief", &font_body, COLOR_NOTICE);
+  dip_t dip = tune_dip(tune->swr, tune->count);
+  if (tune->count < 2) {
+    gfx_text(4, 76, "Sweeping...", &font_body, COLOR_WHITE);
+  } else if (!dip.found) {
+    gfx_text(4, 76, "No reading", &font_body, COLOR_NOTICE);
+  } else {
+    gfx_text(4, 52, "Lowest SWR", &font_body, COLOR_WHITE);
+    format_swr(value, sizeof value, dip.swr);
+    gfx_text((SCREEN_W - gfx_text_width(value, &font_big)) / 2, 76, value, &font_big, COLOR_WHITE);
+    if (dip.swr >= 9.995f) {  // off the scale everywhere: there's no dip to name or trim to
+      gfx_text(4, 128, "SWR above 10", &font_body, COLOR_NOTICE);
+      gfx_text(4, 128 + LINE_H, "Is the antenna attached?", &font_body, COLOR_NOTICE);
+      button(0, "Back", true);
+      return;
+    }
+    const uint32_t hz = tune_hz(p->start, p->stop, tune->count, dip.index);
+    q = line;
+    put(&q, end, "at ");
+    format_mhz(q, (size_t)(end - q), hz);
+    q += strlen(q);
+    put(&q, end, " MHz");
+    gfx_text(4, 128, line, &font_body, COLOR_WHITE);
+    static const char *const sides[] = {"Below the band: shorten", "In the band", "Above the band: lengthen"};
+    dip_side_t side = tune_side(hz, p->low, p->high);
+    gfx_text(4, 128 + LINE_H, sides[side], &font_body, side == DIP_IN ? COLOR_WHITE : COLOR_NOTICE);
+    const unsigned c = tune->cursor < tune->count ? tune->cursor : 0;
+    q = line;
+    format_mhz(q, (size_t)(end - q), tune_hz(p->start, p->stop, tune->count, c));
+    q += strlen(q);
+    put(&q, end, " MHz: ");
+    if (format_swr(value, sizeof value, tune->swr[c])) { put(&q, end, "SWR "); put(&q, end, value); }
+    else put(&q, end, "no reading");
+    gfx_text(4, 212, line, &font_body, COLOR_WHITE);
+  }
+  button(0, "Back", true);
+}
+
+bool tune_back_at(int x, int y) { return on_button(0, x, y); }

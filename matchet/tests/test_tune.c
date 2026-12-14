@@ -1,0 +1,196 @@
+/*
+ * Tune Mode (Radio repo, matchet/docs/plans/handheld-ui.md, Tune Mode criteria 1-7):
+ *   make -C matchet tune-test
+ * Sweeps come in through controls_sweep, as the NanoVNA sends them after each one finishes.
+ * Worked example: 40m sweeps 6785500-7514500 Hz in 101 points, 7290 Hz apart; point 50 is 7.15 MHz.
+ */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "../sim/sim.h"
+#include "../ui/gfx.h"
+#include "../ui/tune.h"
+#include "../ui/ui.h"
+#include "../tables.h"
+
+static int failures = 0;
+#define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+                                             printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static char tuned[48];
+static void fake_tune(uint32_t start, uint32_t stop) { snprintf(tuned, sizeof tuned, "%u-%u", (unsigned)start, (unsigned)stop); }
+static const nanovna_ops_t ops = {.tune = fake_tune};
+
+static ui_event_t jog(ui_event_kind_t kind) { return (ui_event_t){.kind = kind}; }
+
+static const sim_text_t *shown(const ui_state_t *ui, const char *text) {
+  sim_clear();
+  controls_draw(ui);
+  for (unsigned i = 0; i < sim_text_count(); i++)
+    if (strcmp(sim_texts()[i].text, text) == 0) return &sim_texts()[i];
+  return NULL;
+}
+
+static unsigned preset_index(const char *name) {
+  for (unsigned i = 0; i < PRESET_COUNT; i++)
+    if (strcmp(presets[i].name, name) == 0) return i;
+  failures++;
+  printf("FAIL: no preset %s\n", name);
+  return 0;
+}
+
+static ui_state_t tuning(const char *preset) {
+  ui_state_t ui;
+  tuned[0] = 0;
+  controls_init(&ui, &ops);
+  ui.selected = preset_index(preset);
+  controls_event(&ui, jog(UI_PRESS));  // open the preset
+  controls_event(&ui, jog(UI_RIGHT));  // Back -> Tune
+  controls_event(&ui, jog(UI_PRESS));
+  return ui;
+}
+
+// 101 points, lowest (1.2) at `dip`, rising by 0.05 a point away from it.
+static void v_shape(float *swr, unsigned dip) {
+  for (unsigned i = 0; i < 101; i++) swr[i] = 1.2f + 0.05f * (float)(i > dip ? i - dip : dip - i);
+}
+
+static void the_arithmetic(void) {
+  CHECK(tune_hz(6785500, 7514500, 101, 50) == 7150000, "point 50 of 40m: %u", (unsigned)tune_hz(6785500, 7514500, 101, 50));
+  CHECK(tune_hz(6785500, 7514500, 101, 100) == 7514500 && tune_hz(6785500, 7514500, 101, 0) == 6785500, "the ends");
+  CHECK(tune_hz(1000000000, 4000000000u, 101, 100) == 4000000000u, "no overflow near the top of uint32");
+  CHECK(tune_nearest(6785500, 7514500, 101, 7150000) == 50, "nearest to 7.15 MHz: 50");
+  CHECK(tune_nearest(6785500, 7514500, 101, 1) == 0 && tune_nearest(6785500, 7514500, 101, 9000000) == 100, "clamped");
+  CHECK(tune_side(6999999, 7000000, 7300000) == DIP_BELOW, "below");
+  CHECK(tune_side(7000000, 7000000, 7300000) == DIP_IN && tune_side(7300000, 7000000, 7300000) == DIP_IN, "edges are in");
+  CHECK(tune_side(7300001, 7000000, 7300000) == DIP_ABOVE, "above");
+
+  float swr[101];
+  v_shape(swr, 37);
+  dip_t d = tune_dip(swr, 101);
+  CHECK(d.found && d.index == 37 && fabsf(d.swr - 1.2f) < 1e-6f, "the lowest point: %u", d.index);
+  swr[37] = NAN;
+  d = tune_dip(swr, 101);
+  CHECK(d.found && (d.index == 36 || d.index == 38), "a point that isn't a number is skipped");
+  for (unsigned i = 0; i < 101; i++) swr[i] = NAN;
+  CHECK(!tune_dip(swr, 101).found, "no reading at all");
+  for (unsigned i = 0; i < 101; i++) swr[i] = INFINITY;
+  d = tune_dip(swr, 101);
+  CHECK(d.found && isinf(d.swr), "all off the scale: found, infinite");
+
+  struct { float swr; const char *want; bool ok; } f[] = {
+    {1.0f, "1.00", true}, {1.346f, "1.35", true}, {9.99f, "9.99", true},
+    {9.996f, ">10", true}, {25.0f, ">10", true}, {INFINITY, ">10", true},
+    {NAN, "", false}, {0.5f, "", false}, {-3.0f, "", false},
+  };
+  for (unsigned i = 0; i < sizeof f / sizeof f[0]; i++) {
+    char out[8];
+    bool ok = format_swr(out, sizeof out, f[i].swr);
+    CHECK(ok == f[i].ok && strcmp(out, f[i].want) == 0, "SWR %g: \"%s\" %d, want \"%s\" %d", (double)f[i].swr, out, ok, f[i].want, f[i].ok);
+  }
+}
+
+static void tune_opens_from_a_preset_and_sweeps_its_range(void) {
+  ui_state_t ui = tuning("40m");
+  CHECK(ui.screen == SCREEN_TUNE, "Tune opens Tune Mode");
+  CHECK(strcmp(tuned, "6785500-7514500") == 0, "sweeps 40m's range: %s", tuned);
+  CHECK(shown(&ui, "Sweeping...") != NULL, "says it's sweeping until the first sweep");
+  char why[160];
+  CHECK(sim_check(why, sizeof why), "fits: %s", why);
+}
+
+static void the_dip_is_big_with_which_way_to_trim(void) {
+  float swr[101];
+  struct { unsigned dip; const char *at, *side; } cases[] = {
+    {0, "at 6.7855 MHz", "Below the band: shorten"},   // 6.7855 < 7.0: resonant low, antenna long
+    {50, "at 7.15 MHz", "In the band"},
+    {100, "at 7.5145 MHz", "Above the band: lengthen"},
+  };
+  for (unsigned c = 0; c < 3; c++) {
+    ui_state_t ui = tuning("40m");
+    v_shape(swr, cases[c].dip);
+    controls_sweep(&ui, swr, 101);
+    const sim_text_t *big = shown(&ui, "1.20");
+    CHECK(big && big->h == font_big.height, "dip %u: 1.20 in the big font", cases[c].dip);
+    CHECK(shown(&ui, cases[c].at) != NULL, "dip %u: %s", cases[c].dip, cases[c].at);
+    CHECK(shown(&ui, cases[c].side) != NULL, "dip %u: %s", cases[c].dip, cases[c].side);
+    char why[160];
+    CHECK(sim_check(why, sizeof why), "dip %u fits: %s", cases[c].dip, why);
+  }
+}
+
+static void the_cursor_starts_mid_band_and_moves_a_point_at_a_time(void) {
+  float swr[101];
+  ui_state_t ui = tuning("40m");
+  v_shape(swr, 0);  // point 50: 1.2 + 50 * 0.05 = 3.7
+  controls_sweep(&ui, swr, 101);
+  CHECK(shown(&ui, "7.15 MHz: SWR 3.70") != NULL, "the band's middle, 7.15 MHz");
+  controls_event(&ui, jog(UI_RIGHT));
+  CHECK(shown(&ui, "7.15729 MHz: SWR 3.75") != NULL, "one point up: 7.15729 MHz");
+  for (int i = 0; i < 200; i++) controls_event(&ui, jog(UI_RIGHT));
+  CHECK(ui.tune.cursor == 100 && shown(&ui, "7.5145 MHz: SWR 6.20") != NULL, "stops at the top");
+  for (int i = 0; i < 200; i++) controls_event(&ui, jog(UI_LEFT));
+  CHECK(ui.tune.cursor == 0 && shown(&ui, "6.7855 MHz: SWR 1.20") != NULL, "stops at the bottom");
+  CHECK(ui.screen == SCREEN_TUNE, "moving doesn't leave");
+}
+
+static void bad_readings_never_show_a_wrong_number(void) {
+  float swr[101];
+  ui_state_t ui = tuning("40m");
+  for (unsigned i = 0; i < 101; i++) swr[i] = NAN;
+  controls_sweep(&ui, swr, 101);
+  CHECK(shown(&ui, "No reading") != NULL, "nothing readable: says so");
+  for (unsigned i = 0; i < 101; i++) swr[i] = INFINITY;  // nothing attached: |gamma| 1
+  controls_sweep(&ui, swr, 101);
+  const sim_text_t *big = shown(&ui, ">10");
+  CHECK(big && big->h == font_big.height, "off the scale: >10, big");
+  CHECK(shown(&ui, "SWR above 10") != NULL, "and in words");
+  CHECK(shown(&ui, "Below the band: shorten") == NULL && shown(&ui, "at 6.7855 MHz") == NULL,
+        "no dip to trim to: no frequency, no advice");
+  CHECK(shown(&ui, "Is the antenna attached?") != NULL, "a hint instead");
+  v_shape(swr, 50);
+  controls_sweep(&ui, swr, 101);
+  controls_sweep(&ui, NULL, 0);  // a sweep that didn't finish
+  controls_sweep(&ui, swr, 1);
+  CHECK(shown(&ui, "1.20") != NULL && shown(&ui, "In the band") != NULL, "the last good sweep stays");
+}
+
+static void a_restricted_band_gets_one_line(void) {
+  ui_state_t ui = tuning("Airband");  // 93.5-151.5 MHz takes in 108-121.94 MHz
+  CHECK(shown(&ui, "Restricted band: keep it brief") != NULL, "Airband: the notice");
+  char why[160];
+  CHECK(sim_check(why, sizeof why), "fits: %s", why);
+  ui = tuning("40m");
+  CHECK(shown(&ui, "Restricted band: keep it brief") == NULL, "40m: no notice");
+}
+
+static void press_or_back_leaves_and_other_sweeps_are_ignored(void) {
+  ui_state_t ui = tuning("40m");
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_PRESET_DETAIL, "press leaves");
+  float swr[101];
+  v_shape(swr, 50);
+  controls_sweep(&ui, swr, 101);
+  CHECK(ui.screen == SCREEN_PRESET_DETAIL && ui.tune.count == 0, "a sweep outside Tune Mode changes nothing");
+  ui = tuning("40m");
+  const sim_text_t *back = shown(&ui, "Back");
+  if (back) controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = back->x + 2, .y = back->y + 2});
+  CHECK(ui.screen == SCREEN_PRESET_DETAIL, "a tap on Back leaves");
+  ui_state_t plain;
+  controls_init(&plain, NULL);
+  controls_event(&plain, jog(UI_PRESS));
+  CHECK(shown(&plain, "Tune") == NULL, "no NanoVNA functions: no Tune button");
+}
+
+int main(void) {
+  the_arithmetic();
+  tune_opens_from_a_preset_and_sweeps_its_range();
+  the_dip_is_big_with_which_way_to_trim();
+  the_cursor_starts_mid_band_and_moves_a_point_at_a_time();
+  bad_readings_never_show_a_wrong_number();
+  a_restricted_band_gets_one_line();
+  press_or_back_leaves_and_other_sweeps_are_ignored();
+  printf("%s\n", failures ? "FAILED" : "ok: tune tests");
+  return failures ? 1 : 0;
+}

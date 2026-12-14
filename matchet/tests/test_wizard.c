@@ -1,7 +1,7 @@
 /*
  * The calibration wizard (Radio repo, matchet/docs/plans/handheld-ui.md, wizard criteria 1-3, 5, 6; seam 2):
  *   make -C matchet wizard-test
- * The hardware is a fake cal_ops_t: it records what the wizard asks for and answers with scripted
+ * The hardware is a fake nanovna_ops_t: it records what the wizard asks for and answers with scripted
  * verdicts. Ranges: the user's choice of 2026-12-14 (HF 1.7-56, VHF 78-232, UHF 410-482, LoRa/33cm
  * 874-956 MHz, and one band).
  */
@@ -45,7 +45,7 @@ static bool fake_save(unsigned slot, uint32_t start, uint32_t stop) {
 
 static void fake_cancel(void) { call("cancel"); }
 
-static const cal_ops_t ops = {fake_measure, fake_save, fake_cancel};
+static const nanovna_ops_t ops = {.measure = fake_measure, .save = fake_save, .cancel = fake_cancel};
 
 static void reset_fake(void) { memset(&fake, 0, sizeof fake); fake.save_ok = true; }
 

@@ -6,7 +6,11 @@
 #include <stdint.h>
 
 typedef struct { uint32_t low, high; } band_t;                                  // Hz, edges included
-typedef struct { const char *name; const char *group; uint32_t start, stop; } preset_t;  // a preset's sweep, Hz
+typedef struct {
+  const char *name, *group;
+  uint32_t low, high;    // the band itself, Hz, edges included
+  uint32_t start, stop;  // its sweep: the band plus a margin
+} preset_t;
 
 extern const band_t restricted_bands[];
 extern const unsigned RESTRICTED_COUNT;

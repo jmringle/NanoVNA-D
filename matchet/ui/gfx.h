@@ -20,6 +20,7 @@ typedef uint16_t color_t;  // RGB565, red in the top bits (firmware/lcd_map.h sw
 // wide and `height` rows of `stride` bytes, the leftmost pixel in bit 7 of a row's first byte.
 typedef struct { uint8_t first, count, height, stride; const uint8_t *widths, *bits; } font_t;
 extern const font_t font_body;
+extern const font_t font_big;  // Atkinson Hyperlegible Bold 56 px, '.' to '>' only (digits): readouts
 
 // The backend (sim/sim.c, or the LCD's): fill a rectangle, and hear about each text drawn (the simulator
 // checks text for overlap; the LCD ignores it). Both clip to the screen.

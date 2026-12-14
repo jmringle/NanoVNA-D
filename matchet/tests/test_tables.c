@@ -40,6 +40,13 @@ int main(void) {
   CHECK(p && p->start == 139620000 && p->stop == 149899000, "2m preset");
   p = find("ADS-B");
   CHECK(p && p->start == 1057300000 && p->stop == 1122700000 && strcmp(p->group, "Aircraft") == 0, "ADS-B preset");
+  // The band itself, for Tune Mode's "which way to trim" (47 CFR 97.301: 40 m 7.0-7.3 MHz, 2 m 144-148 MHz).
+  p = find("40m");
+  CHECK(p && p->low == 7000000 && p->high == 7300000, "40m band 7.0-7.3 MHz");
+  p = find("2m");
+  CHECK(p && p->low == 144000000 && p->high == 148000000, "2m band 144-148 MHz");
+  p = find("ADS-B");
+  CHECK(p && p->low == 1090000000 && p->high == 1090000000, "ADS-B: one frequency");
   CHECK(PRESET_COUNT == 25, "25 presets, got %u", (unsigned)PRESET_COUNT);
 
   printf("%s: %u cases, %u presets\n", failures ? "FAILED" : "ok", (unsigned)RESTRICTED_CASE_COUNT, (unsigned)PRESET_COUNT);

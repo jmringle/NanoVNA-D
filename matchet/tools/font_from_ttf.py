@@ -1,6 +1,10 @@
 """Rasterizes a TrueType font into Matchet's 1-bit C font format (ui/gfx.h font_t), printable ASCII:
 
     tools/.venv/bin/python tools/font_from_ttf.py fonts/AtkinsonHyperlegible-Regular.ttf 16 font_body > ui/font_body.c
+    tools/.venv/bin/python tools/font_from_ttf.py fonts/AtkinsonHyperlegible-Bold.ttf 56 font_big . '>' > ui/font_big.c
+
+With a first and last character, only those are made, and the rows are cut to the ones they draw on
+(a readout of digits needs no room for descenders), so it costs less flash.
 
 (tools/.venv: python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt)
 No smoothing: each pixel is on or off, as the screens draw. Each glyph is `height` rows of `stride` bytes,
@@ -15,23 +19,33 @@ FIRST, LAST = 0x20, 0x7E  # space to tilde
 
 
 def main() -> None:
-    if len(sys.argv) != 4 or not sys.argv[3].isidentifier():
-        raise SystemExit("usage: font_from_ttf.py <font.ttf> <pixel size> <C name>")
+    if len(sys.argv) not in (4, 6) or not sys.argv[3].isidentifier():
+        raise SystemExit("usage: font_from_ttf.py <font.ttf> <pixel size> <C name> [<first> <last>]")
     path, size, name = Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+    first, last = (ord(sys.argv[4]), ord(sys.argv[5])) if len(sys.argv) == 6 else (FIRST, LAST)
+    if not FIRST <= first <= last <= LAST:
+        raise SystemExit("first and last: one printable ASCII character each, first <= last")
     font = ImageFont.truetype(str(path), size)
     ascent, descent = font.getmetrics()
     height = ascent + descent
-    chars = [chr(c) for c in range(FIRST, LAST + 1)]
+    chars = [chr(c) for c in range(first, last + 1)]
     widths = [round(font.getlength(c)) for c in chars]
     stride = (max(widths) + 7) // 8
-    rows = []
-    for c, w in zip(chars, widths):
+    images = []
+    for c in chars:
         image = Image.new("1", (stride * 8, height), 0)
         draw = ImageDraw.Draw(image)
         draw.fontmode = "1"                          # on or off, no smoothing
         draw.text((0, 0), c, font=font, fill=1)      # top of the line at y 0
+        images.append(image)
+    top, bottom = 0, height
+    if len(sys.argv) == 6:                           # only the rows the chosen glyphs draw on
+        boxes = [im.getbbox() for im in images if im.getbbox()]
+        top, bottom = min(b[1] for b in boxes), max(b[3] for b in boxes)
+    rows = []
+    for c, w, image in zip(chars, widths, images):
         data = []
-        for y in range(height):
+        for y in range(top, bottom):
             for byte in range(stride):
                 bits = 0
                 for bit in range(8):
@@ -53,7 +67,7 @@ static const uint8_t bits[] = {{
 {chr(10).join(rows)}
 }};
 
-const font_t {name} = {{.first = 0x{FIRST:02x}, .count = {len(chars)}, .height = {height}, .stride = {stride},
+const font_t {name} = {{.first = 0x{first:02x}, .count = {len(chars)}, .height = {bottom - top}, .stride = {stride},
                       .widths = widths, .bits = bits}};
 """)
 

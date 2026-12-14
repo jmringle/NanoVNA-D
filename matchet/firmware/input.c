@@ -14,6 +14,7 @@
 #include "../ui/screens.h"
 #include "../ui/ui.h"
 #include "lcd_map.h"
+#include "../tables.h"
 
 #pragma GCC optimize ("Os")
 
@@ -354,6 +355,40 @@ static void init_EXT(void) {
 }
 #endif
 
+// Tune Mode on the NanoVNA: sweep the preset's range; the main loop keeps sweeping it. The sweep that
+// finishes in the same loop as the change was of the old range, so it's skipped.
+static bool skip_next_sweep;
+
+static void tune_sweep(uint32_t start, uint32_t stop) {
+  skip_next_sweep = true;
+  set_sweep_frequency(ST_START, start);  // start first: NanoVNA-D only ever raises the stop to meet it
+  set_sweep_frequency(ST_STOP, stop);
+}
+
+static const nanovna_ops_t ops = {.tune = tune_sweep};  // calibration: not yet (measure, save, cancel)
+
+// A sweep finished (main.c asks for REDRAW_PLOT): in Tune Mode, its SWR per point from S11 (measured[0],
+// already calibrated). |gamma| of 1 or more (nothing attached, or a bad calibration) is off the scale.
+void matchet_sweep_done(void) {
+  static float swr[TUNE_POINTS];
+  if (state.screen != SCREEN_TUNE) return;
+  if (skip_next_sweep) { skip_next_sweep = false; return; }
+  const preset_t *p = &presets[state.selected < PRESET_COUNT ? state.selected : 0];
+  if (frequency0 != p->start || frequency1 != p->stop) return;  // another range (the computer's scan)
+  const unsigned n = sweep_points < TUNE_POINTS ? sweep_points : TUNE_POINTS;
+  for (unsigned i = 0; i < n; i++) {
+    const float re = measured[0][i][0], im = measured[0][i][1], g2 = re * re + im * im;
+    if (g2 < 1.0f) {
+      const float g = vna_sqrtf(g2);
+      swr[i] = (1.0f + g) / (1.0f - g);
+    } else {
+      swr[i] = g2 == g2 ? __builtin_inff() : g2;  // g2 == g2: false for NaN, which stays NaN (no reading)
+    }
+  }
+  controls_sweep(&state, swr, n);
+  redraw = true;
+}
+
 void ui_init(void) {
   adc_init();  // also the fork's fix for the STM32F0 ADC erratum (GCC 13 freeze): keep it first
   // Activates the EXT driver 1.
@@ -363,7 +398,7 @@ void ui_init(void) {
 #ifdef  __LCD_BRIGHTNESS__
   lcd_setBrightness(config._brightness);
 #endif
-  controls_init(&state, NULL);  // no calibration until the NanoVNA's cal_ops are written
+  controls_init(&state, &ops);
   redraw = true;
 }
 

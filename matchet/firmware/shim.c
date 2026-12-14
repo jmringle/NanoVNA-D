@@ -15,8 +15,11 @@
 #pragma GCC optimize ("Os")
 
 // Redraw when something drew over Matchet's screen; battery, marker and other plot updates don't show.
+// REDRAW_PLOT on its own: the main loop finished a sweep (main.c, after `if (completed)`). Other calls
+// send it with other flags (a new range, a trace command), when measured[] may be old or half done.
 void request_to_redraw(uint16_t mask) {
   if (mask & (REDRAW_AREA | REDRAW_CLRSCR)) matchet_request_redraw();
+  if (mask == REDRAW_PLOT) matchet_sweep_done();
 }
 
 void request_to_draw_marker(uint16_t idx) { (void)idx; }

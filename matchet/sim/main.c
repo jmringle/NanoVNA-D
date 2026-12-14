@@ -27,7 +27,8 @@ static cal_verdict_t sim_measure(standard_t s, uint32_t a, uint32_t b) {
 }
 static bool sim_save(unsigned slot, uint32_t a, uint32_t b) { (void)slot; (void)a; (void)b; return save_ok; }
 static void sim_cancel(void) {}
-static const cal_ops_t sim_ops = {sim_measure, sim_save, sim_cancel};
+static void sim_tune(uint32_t a, uint32_t b) { (void)a; (void)b; }
+static const nanovna_ops_t sim_ops = {.measure = sim_measure, .save = sim_save, .cancel = sim_cancel, .tune = sim_tune};
 
 static void press(ui_state_t *ui) { controls_event(ui, (ui_event_t){.kind = UI_PRESS}); }
 static void right(ui_state_t *ui) { controls_event(ui, (ui_event_t){.kind = UI_RIGHT}); }
@@ -41,7 +42,8 @@ static unsigned wizard(unsigned preset, const char *folder, bool saves) {
   controls_init(&ui, &sim_ops);
   ui.selected = preset;
   press(&ui);
-  right(&ui);
+  right(&ui);  // Tune
+  right(&ui);  // Calibrate
   snprintf(name, sizeof name, "cal-%02u-detail", preset); shot(&ui, folder, name); shots++;
   press(&ui);
   for (unsigned r = 0; r <= CAL_RANGE_COUNT; r++) {
@@ -58,6 +60,35 @@ static unsigned wizard(unsigned preset, const char *folder, bool saves) {
     press(&ui);
   }
   snprintf(name, sizeof name, "cal-%02u-done", preset); shot(&ui, folder, name); shots++;
+  return shots;
+}
+
+// Tune Mode for one preset: before the first sweep, the dip below, in and above the band with the cursor at
+// both ends, no reading at all, and off the scale.
+static unsigned tune(unsigned preset, const char *folder) {
+  ui_state_t ui;
+  char name[64];
+  float swr[TUNE_POINTS];
+  unsigned shots = 0;
+  controls_init(&ui, &sim_ops);
+  ui.selected = preset;
+  press(&ui);
+  right(&ui);
+  press(&ui);
+  snprintf(name, sizeof name, "tune-%02u-start", preset); shot(&ui, folder, name); shots++;
+  const unsigned dips[] = {0, 50, 100};
+  for (unsigned d = 0; d < 3; d++) {
+    for (unsigned i = 0; i < TUNE_POINTS; i++) swr[i] = 1.1f + 0.2f * (float)(i > dips[d] ? i - dips[d] : dips[d] - i);
+    controls_sweep(&ui, swr, TUNE_POINTS);
+    for (int i = 0; i < TUNE_POINTS; i++) controls_event(&ui, (ui_event_t){.kind = d == 1 ? UI_LEFT : UI_RIGHT});
+    snprintf(name, sizeof name, "tune-%02u-dip-%u", preset, d); shot(&ui, folder, name); shots++;
+  }
+  for (unsigned i = 0; i < TUNE_POINTS; i++) swr[i] = 0.0f / 0.0f;
+  controls_sweep(&ui, swr, TUNE_POINTS);
+  snprintf(name, sizeof name, "tune-%02u-none", preset); shot(&ui, folder, name); shots++;
+  for (unsigned i = 0; i < TUNE_POINTS; i++) swr[i] = 1.0f / 0.0f;
+  controls_sweep(&ui, swr, TUNE_POINTS);
+  snprintf(name, sizeof name, "tune-%02u-off-scale", preset); shot(&ui, folder, name); shots++;
   return shots;
 }
 
@@ -78,7 +109,8 @@ int main(int argc, char **argv) {
     controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
     screens += 2;
   }
-  for (unsigned i = 0; i < PRESET_COUNT; i++) screens += wizard(i, argv[1], i != 0);  // 160m: a failed save
+  for (unsigned i = 0; i < PRESET_COUNT; i++) screens += wizard(i, argv[1], i != 0);
+  for (unsigned i = 0; i < PRESET_COUNT; i++) screens += tune(i, argv[1]);  // 160m: a failed save
   printf("%s: %u screens\n", failures ? "FAILED" : "ok", screens);
   return failures ? 1 : 0;
 }
