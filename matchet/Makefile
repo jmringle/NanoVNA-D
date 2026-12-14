@@ -4,8 +4,8 @@ CFLAGS = -std=c11 -Wall -Wextra -Werror -O1
 OUT ?= build
 UI = ui/gfx.c ui/font_body.c ui/screens.c ui/controls.c tables.c restricted.c
 
-.PHONY: test sim-test tables-test controls-test sim
-test: tables-test sim-test controls-test
+.PHONY: test sim-test tables-test controls-test lcd-map-test sim
+test: tables-test sim-test controls-test lcd-map-test
 
 tables-test:
 	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_tables tests/test_tables.c restricted.c tables.c && $(OUT)/test_tables
@@ -15,6 +15,9 @@ sim-test:
 
 controls-test:
 	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_controls tests/test_controls.c sim/sim.c $(UI) && $(OUT)/test_controls
+
+lcd-map-test:
+	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_lcd_map tests/test_lcd_map.c && $(OUT)/test_lcd_map
 
 # Every screen and path, as screenshots in $(OUT)/screens; fails on overlapping or off-screen text.
 sim:

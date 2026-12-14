@@ -49,6 +49,23 @@ jobs:
           else
             echo "::notice::H.bin differs from DiSlord's official NanoVNA.H.v1.2.46.bin"
           fi
+      # Matchet's screens in place of NanoVNA-D's (make MATCHET_UI=1): built, checked for names shared with the
+      # firmware, and sized. CI doesn't run it: the screen, jog and touch are checked on the unit.
+      - name: Matchet build (MATCHET_UI=1)
+        run: make TARGET=F072 MATCHET_UI=1 BUILDDIR=build-matchet -j"$(nproc)"
+        env:
+          SOURCE_DATE_EPOCH: "1755463033"
+      - name: Matchet's screens share no names with the firmware
+        run: matchet/tools/check_clashes.sh build/obj build-matchet/obj
+      - name: Matchet H.bin fits the program area
+        run: |
+          python3 matchet/tools/flash_by_file.py build-matchet/H.map build-matchet/H.bin
+          size=$(stat -c %s build-matchet/H.bin)
+          echo "Matchet H.bin: $size of 98304 bytes ($((98304 - size)) left)"
+          if [ "$size" -gt 98304 ]; then
+            echo "::error::Matchet H.bin is $size bytes, over the 96 KB program area: it would overwrite the calibration"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: NanoVNA-H-firmware

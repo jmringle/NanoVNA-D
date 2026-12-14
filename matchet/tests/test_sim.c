@@ -76,11 +76,61 @@ static void the_preset_list_shows_the_selection_and_scrolls_to_it(void) {
   CHECK(sim_check(why, sizeof why), "scrolled list: %s", why);
 }
 
+static void a_message_fits_however_long_it_is(void) {
+  char why[160];
+  // From the msg USB command: header and text are whatever the computer sends.
+  sim_clear();
+  draw_message("Saved", "Calibration 40m");
+  CHECK(sim_check(why, sizeof why), "a short message fits: %s", why);
+  CHECK(find_text("Saved") && find_text("Calibration 40m"), "both lines shown");
+  char longer[400];
+  memset(longer, 'W', sizeof longer - 1);  // W: the widest letter
+  longer[sizeof longer - 1] = 0;
+  sim_clear();
+  draw_message(longer, longer);
+  CHECK(sim_check(why, sizeof why), "a 399-letter message is cut to fit: %s", why);
+  sim_clear();
+  draw_message(NULL, "only text");
+  CHECK(sim_check(why, sizeof why) && find_text("only text"), "no header: %s", why);
+  sim_clear();
+  draw_message("only header", NULL);
+  CHECK(sim_check(why, sizeof why) && find_text("only header"), "no text: %s", why);
+}
+
+static void the_dfu_screen_says_how_to_leave(void) {
+  char why[160];
+  sim_clear();
+  draw_dfu();
+  CHECK(sim_check(why, sizeof why), "fits: %s", why);
+  CHECK(find_text("Firmware update mode") != NULL, "says what mode it's in");
+  CHECK(find_text("Power off and on to leave") != NULL, "says how to get out");
+}
+
+static void megahertz_are_written_without_trailing_zeros(void) {
+  struct { uint32_t hz; const char *want; } cases[] = {
+    {7014500, "7.0145"},           // a zero right after the point stays
+    {6785500, "6.7855"}, {108000000, "108"}, {121940000, "121.94"},
+    {0, "0"}, {1, "0.000001"}, {999999, "0.999999"},
+    {4294967295u, "4294.967295"},  // the largest the NanoVNA's frequencies can hold
+  };
+  for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    char got[16];
+    format_mhz(got, sizeof got, cases[i].hz);
+    CHECK(strcmp(got, cases[i].want) == 0, "%u Hz: \"%s\", want \"%s\"", (unsigned)cases[i].hz, got, cases[i].want);
+  }
+  char tiny[4];
+  format_mhz(tiny, sizeof tiny, 121940000);
+  CHECK(strlen(tiny) == 3, "cut to fit a small buffer, still ended: \"%s\"", tiny);
+}
+
 int main(void) {
   the_checker_catches_overlap_and_text_off_the_screen();
   text_is_drawn_in_its_color();
   glyphs_keep_their_widths();
   the_preset_list_shows_the_selection_and_scrolls_to_it();
+  a_message_fits_however_long_it_is();
+  megahertz_are_written_without_trailing_zeros();
+  the_dfu_screen_says_how_to_leave();
   printf("%s\n", failures ? "FAILED" : "ok: simulator tests");
   return failures ? 1 : 0;
 }

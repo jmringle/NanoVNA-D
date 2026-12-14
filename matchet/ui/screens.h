@@ -4,6 +4,8 @@
 #define MATCHET_SCREENS_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 typedef struct { unsigned selected; } preset_list_t;  // an index into presets[] (tables.h)
 
@@ -12,5 +14,10 @@ int preset_list_row_at(unsigned selected, int x, int y);  // the preset under a 
 
 void draw_preset_detail(unsigned preset);
 bool preset_detail_back_at(int x, int y);                  // is the touch on Back?
+
+void format_mhz(char *out, size_t size, uint32_t hz);  // 6785500 is "6.7855", 108000000 is "108"
+
+void draw_message(const char *header, const char *text);  // either may be NULL; cut to fit the screen
+void draw_dfu(void);                                         // shown before the NanoVNA enters DFU mode
 
 #endif

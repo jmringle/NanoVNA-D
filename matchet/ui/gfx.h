@@ -8,12 +8,12 @@
 #define SCREEN_W 240
 #define SCREEN_H 320
 
-typedef uint16_t color_t;  // RGB565, as the NanoVNA's LCD takes it
-#define RGB565(r, g, b) ((color_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
-#define COLOR_BLACK    RGB565(0, 0, 0)
-#define COLOR_WHITE    RGB565(255, 255, 255)
-#define COLOR_SELECTED RGB565(0, 90, 200)
-#define COLOR_NOTICE   RGB565(255, 200, 0)
+typedef uint16_t color_t;  // RGB565, red in the top bits (firmware/lcd_map.h swaps the bytes for the LCD)
+#define COLOR_RGB565(r, g, b) ((color_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
+#define COLOR_BLACK    COLOR_RGB565(0, 0, 0)
+#define COLOR_WHITE    COLOR_RGB565(255, 255, 255)
+#define COLOR_SELECTED COLOR_RGB565(0, 90, 200)
+#define COLOR_NOTICE   COLOR_RGB565(255, 200, 0)
 
 // A 1-bit font (tools/font_from_ttf.py): `count` glyphs from character `first`, each `widths[i]` pixels
 // wide and `height` rows of `stride` bytes, the leftmost pixel in bit 7 of a row's first byte.
