@@ -52,7 +52,13 @@ void adc_init(void)
   VNA_ADC->CR |= ADC_CR_ADCAL;
   while (VNA_ADC->CR & ADC_CR_ADCAL);
   VNA_ADC->CR |= ADC_CR_ADEN;                  // Enable ADC
-  while (!(VNA_ADC->ISR & ADC_ISR_ADRDY));
+  // STM32F0 erratum "ADEN bit cannot be set immediately after the ADC calibration" (ES0236 2.5.3):
+  // the ADC clears ADEN internally 4 ADC clocks after ADCAL ends, so an ADEN set in that window is
+  // lost and ADRDY never comes, hanging ui_init() (blank screen). GCC 13's faster code hit it about
+  // 1 start in 3. ST's workaround 1: set ADEN again until ADRDY.
+  while (!(VNA_ADC->ISR & ADC_ISR_ADRDY))
+    if (!(VNA_ADC->CR & ADC_CR_ADEN))
+      VNA_ADC->CR |= ADC_CR_ADEN;
   // VBATEN enables resiter devider circuit. It consume vbat power.
   ADC->CCR = ADC_CCR_VREFEN | ADC_CCR_VBATEN;
 }
