@@ -51,8 +51,8 @@ static void rectangles_off_the_screen_are_clipped(void) {
 static void a_touch_maps_back_to_where_it_was_drawn(void) {
   int points[][2] = {{0, 0}, {PORTRAIT_W - 1, 0}, {0, PORTRAIT_H - 1}, {120, 160}, {17, 301}};
   for (unsigned i = 0; i < sizeof points / sizeof points[0]; i++) {
-    lcd_rect_t r;
-    lcd_map_rect(points[i][0], points[i][1], 1, 1, &r);
+    lcd_rect_t r = {0};
+    CHECK(lcd_map_rect(points[i][0], points[i][1], 1, 1, &r), "(%d,%d) drawn", points[i][0], points[i][1]);
     int x, y;
     lcd_map_touch(r.x, r.y, &x, &y);
     CHECK(x == points[i][0] && y == points[i][1], "(%d,%d) came back as (%d,%d)", points[i][0], points[i][1], x, y);
