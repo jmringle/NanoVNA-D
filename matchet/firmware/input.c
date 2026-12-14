@@ -320,7 +320,13 @@ static void process_touch(void) {
 void ui_process(void) {
   if (operation_requested&OP_LEVER)
     process_jog();
-  if (operation_requested&OP_TOUCH)
+  // The jog and the panel wake the firmware on a press, never on a release (ui.c waits for the release
+  // instead, which would block the touch and release USB commands: they run on this thread). Without
+  // seeing the release, the next press looks like the same press still held, and is lost. So look again
+  // after every sweep: a button no longer held is cleared (only cleared, so a new press can't be lost),
+  // and while a finger is down the panel is read until it lifts.
+  last_button &= READ_BUTTONS();
+  if ((operation_requested&OP_TOUCH) || last_touch_status != EVT_TOUCH_NONE)
     process_touch();
 
   touch_start_watchdog();
