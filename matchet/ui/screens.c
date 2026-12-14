@@ -5,9 +5,9 @@
 #include "../restricted.h"
 #include "../tables.h"
 
-#define ROW_H 16
-#define TITLE_H 20
-#define LINE_H 16
+#define ROW_H 24  // the 21 px line plus room for the highlight
+#define TITLE_H 28
+#define LINE_H 22
 #define BACK_X 8
 #define BACK_Y (SCREEN_H - 40)
 #define BACK_W 80

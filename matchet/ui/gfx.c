@@ -1,31 +1,31 @@
 /* Matchet's drawing layer: text, drawn through the backend's gfx_fill (one run of lit pixels at a time). */
 #include "gfx.h"
 
-static const uint8_t *glyph(const font_t *font, char c) {
+static unsigned glyph_index(const font_t *font, char c) {
   unsigned i = (unsigned char)c - font->first;
-  if (i >= font->count) i = '?' - font->first;
-  return &font->bits[i * font->height];
+  return i < font->count ? i : (unsigned)('?' - font->first);
 }
 
-static int glyph_width(const uint8_t *g) { return 8 - (g[0] & 7); }
+static int lit(const font_t *font, unsigned g, int row, int col) {
+  return font->bits[(g * font->height + row) * font->stride + col / 8] & (0x80 >> (col % 8));
+}
 
 int gfx_text_width(const char *text, const font_t *font) {
   int w = 0;
-  for (; *text; text++) w += glyph_width(glyph(font, *text));
+  for (; *text; text++) w += font->widths[glyph_index(font, *text)];
   return w;
 }
 
 int gfx_text(int x, int y, const char *text, const font_t *font, color_t color) {
   int start = x;
   for (const char *c = text; *c; c++) {
-    const uint8_t *g = glyph(font, *c);
-    int w = glyph_width(g);
+    unsigned g = glyph_index(font, *c);
+    int w = font->widths[g];
     for (int row = 0; row < font->height; row++) {
-      uint8_t bits = row == 0 ? g[0] & 0xF8 : g[row];
       for (int col = 0; col < w; col++) {
-        if (!(bits & (0x80 >> col))) continue;
+        if (!lit(font, g, row, col)) continue;
         int run = 1;
-        while (col + run < w && (bits & (0x80 >> (col + run)))) run++;
+        while (col + run < w && lit(font, g, row, col + run)) run++;
         gfx_fill(x + col, y + row, run, 1, color);
         col += run - 1;
       }

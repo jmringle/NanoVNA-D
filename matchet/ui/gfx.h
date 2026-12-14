@@ -15,9 +15,9 @@ typedef uint16_t color_t;  // RGB565, as the NanoVNA's LCD takes it
 #define COLOR_SELECTED RGB565(0, 90, 200)
 #define COLOR_NOTICE   RGB565(255, 200, 0)
 
-// A bitmap font: `count` glyphs from character `first`, each `height` bytes, one per row, leftmost pixel in
-// bit 7. The first byte's low 3 bits are 8 minus the glyph's width (NanoVNA-D's font convention).
-typedef struct { uint8_t first, count, height; const uint8_t *bits; } font_t;
+// A 1-bit font (tools/font_from_ttf.py): `count` glyphs from character `first`, each `widths[i]` pixels
+// wide and `height` rows of `stride` bytes, the leftmost pixel in bit 7 of a row's first byte.
+typedef struct { uint8_t first, count, height, stride; const uint8_t *widths, *bits; } font_t;
 extern const font_t font_body;
 
 // The backend (sim/sim.c, or the LCD's): fill a rectangle, and hear about each text drawn (the simulator

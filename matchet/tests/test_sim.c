@@ -47,12 +47,14 @@ static void text_is_drawn_in_its_color(void) {
   CHECK(sim_pixel(100, 100) == COLOR_BLACK, "the rest stays black");
 }
 
-// Widths from fonts/Font7x11b.c's own comments ("Char 'm' width = 8").
+// Atkinson Hyperlegible Regular at 16 px, widths from the font file (Pillow 13.0 getlength, 2026-12-14):
+// m 13, i 4, a space 4, 0 10; a line is 21 px (16 above the baseline, 5 below).
 static void glyphs_keep_their_widths(void) {
-  CHECK(gfx_text_width("m", &font_body) == 8, "m is 8 wide, got %d", gfx_text_width("m", &font_body));
-  CHECK(gfx_text_width("e", &font_body) == 7, "e is 7 wide, got %d", gfx_text_width("e", &font_body));
-  CHECK(gfx_text_width("i", &font_body) == 5, "i is 5 wide, got %d", gfx_text_width("i", &font_body));
+  CHECK(gfx_text_width("m", &font_body) == 13, "m is 13 wide, got %d", gfx_text_width("m", &font_body));
+  CHECK(gfx_text_width("i", &font_body) == 4, "i is 4 wide, got %d", gfx_text_width("i", &font_body));
   CHECK(gfx_text_width(" ", &font_body) == 4, "a space is 4 wide, got %d", gfx_text_width(" ", &font_body));
+  CHECK(gfx_text_width("0", &font_body) == 10, "0 is 10 wide, got %d", gfx_text_width("0", &font_body));
+  CHECK(font_body.height == 21, "a line is 21 px, got %d", font_body.height);
 }
 
 static void the_preset_list_shows_the_selection_and_scrolls_to_it(void) {

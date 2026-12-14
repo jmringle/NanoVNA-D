@@ -1,0 +1,1 @@
+pillow==13.0.0  # rasterizes the TTF; only needed to regenerate ui/font_*.c

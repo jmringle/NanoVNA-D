@@ -1,3 +1,4 @@
 build/
 # The top-level .gitignore drops *.py; Matchet keeps its tools.
 !tools/*.py
+tools/.venv/
