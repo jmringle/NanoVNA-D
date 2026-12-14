@@ -32,6 +32,8 @@ unsigned tune_trim_tenths(uint32_t dip_hz, uint32_t low, uint32_t high);
 unsigned tune_trim_inch_tenths(uint32_t dip_hz, uint32_t low, uint32_t high);
 // "16.7 in", or "10.6 ft" from 100 in up.
 void format_length(char *out, size_t size, unsigned inch_tenths);
+// What the SWR graph spans: the band, or the whole sweep when the band is one frequency (ADS-B).
+void tune_graph_range(uint32_t start, uint32_t stop, uint32_t low, uint32_t high, uint32_t *from, uint32_t *to);
 dip_side_t tune_side(uint32_t hz, uint32_t low, uint32_t high);                      // edges are in the band
 bool format_swr(char *out, size_t size, float swr);  // "1.35", ">10"; false and "" if it isn't a reading
 

@@ -340,6 +340,19 @@ static void the_trim_advice(void) {
   CHECK(shown(&ui, "Shorten about") == NULL && shown(&ui, "Lengthen about") == NULL, "none");
 }
 
+// ADS-B's band is the one frequency 1090 MHz: no width to span, so its graph is the whole sweep, 1057.3 to
+// 1122.7 MHz, and the cursor goes anywhere in it. (Dividing by the band's width crashed CI's simulator.)
+static void a_one_frequency_band_graphs_its_sweep(void) {
+  ui_state_t ui = charting("ADS-B");
+  sweep_dip(&ui, 30);
+  CHECK(shown(&ui, "1057.3") != NULL && shown(&ui, "1122.7") != NULL, "the sweep's ends under the corners");
+  const unsigned m = preset_index("ADS-B");
+  CHECK(chart_band_x(m, 1057300000) == CHART_LEFT && chart_band_x(m, 1122700000) == CHART_RIGHT, "the sweep across");
+  for (int i = 0; i < 100; i++) controls_event(&ui, jog(UI_LEFT));
+  CHECK(ui.tune.cursor == 0, "the cursor reaches the sweep's first point: %u", ui.tune.cursor);
+  CHECK(shown(&ui, "Shorten about") != NULL, "a dip below 1090 MHz: shorten");
+}
+
 // The widest: a value like "8.00" (123 px in the big font) beside the longest trim line, on screen.
 static void the_widest_advice_fits(void) {
   const char *names[] = {"40m", "160m"};
@@ -595,6 +608,7 @@ int main(void) {
   the_trim_advice();
   the_type_is_per_preset();
   the_widest_advice_fits();
+  a_one_frequency_band_graphs_its_sweep();
   the_cursor();
   switching_and_leaving_with_the_jog_or_touch();
   the_trace_is_drawn_where_it_belongs();

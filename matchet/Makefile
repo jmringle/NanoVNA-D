@@ -1,6 +1,8 @@
 # Matchet's PC-side tests and simulator (the firmware itself builds from the top-level Makefile).
 CC ?= cc
-CFLAGS = -std=c11 -Wall -Wextra -Werror -O1
+# The undefined-behavior sanitizer stops a test at, say, a division by zero: x86 traps on one, but Apple's
+# ARM chips quietly give 0, so without it a Mac passes what CI's Linux crashes on.
+CFLAGS = -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=undefined -fno-sanitize-recover=all
 OUT ?= build
 UI = ui/gfx.c ui/font_body.c ui/screens.c ui/controls.c ui/cal_ranges.c ui/tune.c ui/font_big.c tables.c restricted.c
 

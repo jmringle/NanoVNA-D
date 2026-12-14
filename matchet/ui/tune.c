@@ -93,6 +93,12 @@ void format_length(char *out, size_t size, unsigned inch_tenths) {
   if (size) out[i] = 0;
 }
 
+void tune_graph_range(uint32_t start, uint32_t stop, uint32_t low, uint32_t high, uint32_t *from, uint32_t *to) {
+  const bool band = high > low;
+  *from = band ? low : start;
+  *to = band ? high : stop;
+}
+
 dip_side_t tune_side(uint32_t hz, uint32_t low, uint32_t high) {
   return hz < low ? DIP_BELOW : hz > high ? DIP_ABOVE : DIP_IN;
 }

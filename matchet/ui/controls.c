@@ -102,7 +102,9 @@ static void on_chart(ui_state_t *ui, ui_event_t e) {
     if (n < 2) return;
     const unsigned next = e.kind == UI_LEFT ? (c ? c - 1 : 0) : (c + 1 < n ? c + 1 : c);
     const uint32_t hz = tune_hz(p->start, p->stop, n, next);
-    if (hz >= p->low && hz <= p->high) ui->tune.cursor = next;  // not out of the band
+    uint32_t from, to;
+    tune_graph_range(p->start, p->stop, p->low, p->high, &from, &to);
+    if (hz >= from && hz <= to) ui->tune.cursor = next;  // not off the graph
     return;
   }
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
@@ -126,11 +128,13 @@ void controls_sweep(ui_state_t *ui, const float (*gamma)[2], unsigned count) {
   const preset_t *p = &presets[ui->selected];
   if (first || ui->tune.cursor >= count)  // the cursor starts at the band's middle
     ui->tune.cursor = tune_nearest(p->start, p->stop, count, p->low + (p->high - p->low) / 2);
-  float high = TUNE_NO_READING;  // the band's highest SWR, for the chart's scale
+  float high = TUNE_NO_READING;  // the highest SWR on the graph (the band's), for the chart's scale
+  uint32_t from, to;
+  tune_graph_range(p->start, p->stop, p->low, p->high, &from, &to);
   for (unsigned i = 0; i < count; i++) {
     const uint32_t hz = tune_hz(p->start, p->stop, count, i);
     const float swr = tune_swr(ui->tune.gamma[i]);
-    if (hz >= p->low && hz <= p->high && swr > high) high = swr;
+    if (hz >= from && hz <= to && swr > high) high = swr;
   }
   ui->tune.top = tune_scale(ui->tune.top, high);
 }

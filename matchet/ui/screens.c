@@ -361,10 +361,11 @@ bool tune_back_at(int x, int y) { return on_button(0, x, y); }
 // Charts.
 int chart_band_x(unsigned preset, uint32_t hz) {
   const preset_t *p = &presets[preset < PRESET_COUNT ? preset : 0];
-  if (hz < p->low) hz = p->low;
-  if (hz > p->high) hz = p->high;
-  return CHART_LEFT + (int)(((uint64_t)(hz - p->low) * (uint64_t)(CHART_RIGHT - CHART_LEFT) + (p->high - p->low) / 2) /
-                            (p->high - p->low));
+  uint32_t from, to;
+  tune_graph_range(p->start, p->stop, p->low, p->high, &from, &to);
+  if (hz < from) hz = from;
+  if (hz > to) hz = to;
+  return CHART_LEFT + (int)(((uint64_t)(hz - from) * (uint64_t)(CHART_RIGHT - CHART_LEFT) + (to - from) / 2) / (to - from));
 }
 
 int chart_swr_y(float swr, unsigned top) {
@@ -453,8 +454,10 @@ static void chart_labels(const chart_view_t *v) {
   const preset_t *p = &presets[v->preset < PRESET_COUNT ? v->preset : 0];
   // The band's edges under the graph's corners.
   char high[12];
-  format_mhz(text, sizeof text, p->low);
-  format_mhz(high, sizeof high, p->high);
+  uint32_t from, to;
+  tune_graph_range(p->start, p->stop, p->low, p->high, &from, &to);
+  format_mhz(text, sizeof text, from);
+  format_mhz(high, sizeof high, to);
   gfx_text(CHART_LEFT, CHART_BOTTOM + 4, text, &font_body, COLOR_BAND);
   gfx_text(CHART_RIGHT + 1 - gfx_text_width(high, &font_body), CHART_BOTTOM + 4, high, &font_body, COLOR_BAND);
 }
@@ -503,23 +506,26 @@ static void chart_slot(tune_slot_t *s, int x, int y, const char *text, const fon
   s->color = color;
 }
 
-// The SWR graph is the band: points in the margins go, except the last one before the band and the first
-// after it, which move to the band's edge, at the SWR the line between them and the band's point crosses it.
+// The SWR graph is the band (or the sweep, tune_graph_range): points in the margins go, except the last one
+// before the band and the first after it, which move to the band's edge, at the SWR the line between them
+// and the band's point crosses it.
 static void chart_crop_to_band(chart_view_t *v, const preset_t *p) {
+  uint32_t from, to;
+  tune_graph_range(p->start, p->stop, p->low, p->high, &from, &to);
   uint8_t y[TUNE_POINTS];
   memcpy(y, v->y, v->count);
   for (unsigned i = 0; i < v->count; i++) {
     const uint32_t hz = tune_hz(p->start, p->stop, v->count, i);
-    if (hz >= p->low && hz <= p->high) continue;
+    if (hz >= from && hz <= to) continue;
     v->y[i] = CHART_NONE;
-    const int next = hz < p->low ? (int)i + 1 : (int)i - 1;  // its neighbor toward the band
+    const int next = hz < from ? (int)i + 1 : (int)i - 1;  // its neighbor toward the band
     if (next < 0 || next >= (int)v->count || y[i] == CHART_NONE || y[next] == CHART_NONE) continue;
     const uint32_t nhz = tune_hz(p->start, p->stop, v->count, (unsigned)next);
-    if (nhz < p->low || nhz > p->high) continue;  // not next to the band
-    const uint32_t edge = hz < p->low ? p->low : p->high;
-    const float f = (float)(hz < p->low ? edge - hz : hz - edge) / (float)(hz < p->low ? nhz - hz : hz - nhz);
+    if (nhz < from || nhz > to) continue;  // not next to the band
+    const uint32_t edge = hz < from ? from : to;
+    const float f = (float)(hz < from ? edge - hz : hz - edge) / (float)(hz < from ? nhz - hz : hz - nhz);
     v->y[i] = (uint8_t)((float)y[i] + f * ((float)y[next] - (float)y[i]) + 0.5f);
-    v->x[i] = (uint8_t)(hz < p->low ? CHART_LEFT : CHART_RIGHT);
+    v->x[i] = (uint8_t)(hz < from ? CHART_LEFT : CHART_RIGHT);
   }
 }
 
@@ -555,7 +561,9 @@ void chart_view(const ui_state_t *ui, chart_view_t *v) {
   v->cursor = CHART_NONE;  // only in the band: the controls keep it there
   if (t->cursor < v->count) {
     const uint32_t hz = tune_hz(p->start, p->stop, v->count, t->cursor);
-    if (hz >= p->low && hz <= p->high) v->cursor = (uint8_t)t->cursor;
+    uint32_t from, to;
+    tune_graph_range(p->start, p->stop, p->low, p->high, &from, &to);
+    if (hz >= from && hz <= to) v->cursor = (uint8_t)t->cursor;
   }
   if (!ui->smith) chart_crop_to_band(v, p);
   if (v->count == 0) { chart_slot(&v->slot[3], 4, 48, "Sweeping...", &font_body, COLOR_WHITE); return; }
