@@ -13,6 +13,7 @@ void draw_preset_list(const preset_list_t *list);
 int preset_list_row_at(unsigned selected, int x, int y);  // the preset under a touch, or -1
 
 #include "ui.h"
+#include "gfx.h"
 
 // The detail screen's buttons: Back and Tune along the bottom, Calibrate across above them. A button is
 // left out when there's no NanoVNA function for it; `focus` is the one the jog is on.
@@ -27,7 +28,15 @@ int cal_step_button_at(int x, int y);                   // 0 Measure, 1 Cancel, 
 void draw_cal_done(unsigned range, unsigned preset, bool saved);
 bool cal_done_button_at(int x, int y);                  // OK
 
-void draw_tune(unsigned preset, const tune_t *tune);  // Tune Mode; Back is the only button
+// Tune Mode as fixed slots of text, so an update redraws only the slots that changed (a whole-screen redraw
+// after every sweep flashes on the NanoVNA). An empty text: nothing in that slot.
+#define TUNE_SLOTS 7
+typedef struct { char text[32]; int x, y; const font_t *font; color_t color; } tune_slot_t;
+typedef struct { tune_slot_t slot[TUNE_SLOTS]; } tune_view_t;
+
+void tune_view(unsigned preset, const tune_t *tune, tune_view_t *out);
+void draw_tune_view(const tune_view_t *before, const tune_view_t *now);  // before NULL: the whole screen
+void draw_tune(unsigned preset, const tune_t *tune);                     // the whole screen
 bool tune_back_at(int x, int y);
 
 void format_mhz(char *out, size_t size, uint32_t hz);  // 6785500 is "6.7855", 108000000 is "108"

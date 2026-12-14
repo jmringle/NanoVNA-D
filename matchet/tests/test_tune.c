@@ -10,6 +10,7 @@
 
 #include "../sim/sim.h"
 #include "../ui/gfx.h"
+#include "../ui/screens.h"
 #include "../ui/tune.h"
 #include "../ui/ui.h"
 #include "../tables.h"
@@ -183,6 +184,53 @@ static void press_or_back_leaves_and_other_sweeps_are_ignored(void) {
   CHECK(shown(&plain, "Tune") == NULL, "no NanoVNA functions: no Tune button");
 }
 
+static color_t pixels[SCREEN_H][SCREEN_W];
+static void keep_pixels(void) { for (int y = 0; y < SCREEN_H; y++) for (int x = 0; x < SCREEN_W; x++) pixels[y][x] = sim_pixel(x, y); }
+static unsigned pixels_changed(void) {
+  unsigned n = 0;
+  for (int y = 0; y < SCREEN_H; y++) for (int x = 0; x < SCREEN_W; x++) n += pixels[y][x] != sim_pixel(x, y);
+  return n;
+}
+
+// Updating draws only what changed (no flashing on the NanoVNA), and ends up exactly as a full redraw.
+static void updates_redraw_only_what_changed(void) {
+  static tune_view_t before, now;
+  ui_state_t ui = tuning("40m");
+  sim_clear();
+  tune_view(ui.selected, &ui.tune, &before);
+  draw_tune_view(NULL, &before);
+  keep_pixels();
+  unsigned texts = sim_text_count();
+  draw_tune_view(&before, &before);
+  CHECK(pixels_changed() == 0 && sim_text_count() == texts, "the same readings again: nothing drawn");
+
+  float swr[101];
+  // Sweeping -> a dip; cursor moves; no reading (lines go away); off the scale; back to a dip.
+  for (int step = 0; step < 6; step++) {
+    if (step == 0) { v_shape(swr, 50); controls_sweep(&ui, swr, 101); }
+    if (step == 1) controls_event(&ui, jog(UI_RIGHT));
+    if (step == 2) { v_shape(swr, 10); controls_sweep(&ui, swr, 101); }
+    if (step == 3) { for (int i = 0; i < 101; i++) swr[i] = NAN; controls_sweep(&ui, swr, 101); }
+    if (step == 4) { for (int i = 0; i < 101; i++) swr[i] = INFINITY; controls_sweep(&ui, swr, 101); }
+    if (step == 5) { v_shape(swr, 90); controls_sweep(&ui, swr, 101); }
+    tune_view(ui.selected, &ui.tune, &now);
+    draw_tune_view(&before, &now);
+    keep_pixels();
+    sim_clear();
+    draw_tune_view(NULL, &now);
+    CHECK(pixels_changed() == 0, "step %d: the update matches a full redraw (%u pixels differ)", step, pixels_changed());
+    before = now;
+  }
+  sim_clear();
+  draw_tune_view(NULL, &before);
+  keep_pixels();
+  controls_event(&ui, jog(UI_RIGHT));
+  tune_view(ui.selected, &ui.tune, &now);
+  draw_tune_view(&before, &now);
+  unsigned changed = pixels_changed();
+  CHECK(changed > 0 && changed < SCREEN_W * font_body.height, "a cursor move redraws one line, not the screen: %u", changed);
+}
+
 int main(void) {
   the_arithmetic();
   tune_opens_from_a_preset_and_sweeps_its_range();
@@ -191,6 +239,7 @@ int main(void) {
   bad_readings_never_show_a_wrong_number();
   a_restricted_band_gets_one_line();
   press_or_back_leaves_and_other_sweeps_are_ignored();
+  updates_redraw_only_what_changed();
   printf("%s\n", failures ? "FAILED" : "ok: tune tests");
   return failures ? 1 : 0;
 }

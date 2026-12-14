@@ -261,51 +261,85 @@ void draw_dfu(void) {
 }
 
 // Tune Mode: the lowest SWR big, where it is and which way to trim, then the SWR under the cursor.
-void draw_tune(unsigned preset, const tune_t *tune) {
+// Slots: 0 title, 1 restricted notice, 2 "Lowest SWR", 3 the big value (or a status), 4-5 where and which way
+// (or a hint), 6 the cursor.
+static void set_slot(tune_view_t *v, int i, int x, int y, const char *text, const font_t *font, color_t color) {
+  char *q = v->slot[i].text;
+  put(&q, v->slot[i].text + sizeof v->slot[i].text, text);
+  v->slot[i].x = x;
+  v->slot[i].y = y;
+  v->slot[i].font = font;
+  v->slot[i].color = color;
+}
+
+void tune_view(unsigned preset, const tune_t *tune, tune_view_t *v) {
   const preset_t *p = &presets[preset < PRESET_COUNT ? preset : 0];
   char line[48], value[8], *q = line, *end = line + sizeof line;
-  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+  for (int i = 0; i < TUNE_SLOTS; i++) set_slot(v, i, 4, 0, "", &font_body, COLOR_WHITE);
   put(&q, end, p->name);
   put(&q, end, ": Tune");
-  gfx_text(4, 4, line, &font_body, COLOR_WHITE);
+  set_slot(v, 0, 4, 4, line, &font_body, COLOR_WHITE);
   uint32_t low, high;
   if (restricted_overlap(p->start, p->stop, &low, &high))
-    gfx_text(4, 4 + LINE_H, "Restricted band: keep it brief", &font_body, COLOR_NOTICE);
+    set_slot(v, 1, 4, 4 + LINE_H, "Restricted band: keep it brief", &font_body, COLOR_NOTICE);
   dip_t dip = tune_dip(tune->swr, tune->count);
-  if (tune->count < 2) {
-    gfx_text(4, 76, "Sweeping...", &font_body, COLOR_WHITE);
-  } else if (!dip.found) {
-    gfx_text(4, 76, "No reading", &font_body, COLOR_NOTICE);
-  } else {
-    gfx_text(4, 52, "Lowest SWR", &font_body, COLOR_WHITE);
-    format_swr(value, sizeof value, dip.swr);
-    gfx_text((SCREEN_W - gfx_text_width(value, &font_big)) / 2, 76, value, &font_big, COLOR_WHITE);
-    if (dip.swr >= 9.995f) {  // off the scale everywhere: there's no dip to name or trim to
-      gfx_text(4, 128, "SWR above 10", &font_body, COLOR_NOTICE);
-      gfx_text(4, 128 + LINE_H, "Is the antenna attached?", &font_body, COLOR_NOTICE);
-      button(0, "Back", true);
-      return;
-    }
-    const uint32_t hz = tune_hz(p->start, p->stop, tune->count, dip.index);
-    q = line;
-    put(&q, end, "at ");
-    format_mhz(q, (size_t)(end - q), hz);
-    q += strlen(q);
-    put(&q, end, " MHz");
-    gfx_text(4, 128, line, &font_body, COLOR_WHITE);
-    static const char *const sides[] = {"Below the band: shorten", "In the band", "Above the band: lengthen"};
-    dip_side_t side = tune_side(hz, p->low, p->high);
-    gfx_text(4, 128 + LINE_H, sides[side], &font_body, side == DIP_IN ? COLOR_WHITE : COLOR_NOTICE);
-    const unsigned c = tune->cursor < tune->count ? tune->cursor : 0;
-    q = line;
-    format_mhz(q, (size_t)(end - q), tune_hz(p->start, p->stop, tune->count, c));
-    q += strlen(q);
-    put(&q, end, " MHz: ");
-    if (format_swr(value, sizeof value, tune->swr[c])) { put(&q, end, "SWR "); put(&q, end, value); }
-    else put(&q, end, "no reading");
-    gfx_text(4, 212, line, &font_body, COLOR_WHITE);
+  if (tune->count < 2) { set_slot(v, 3, 4, 76, "Sweeping...", &font_body, COLOR_WHITE); return; }
+  if (!dip.found) { set_slot(v, 3, 4, 76, "No reading", &font_body, COLOR_NOTICE); return; }
+  set_slot(v, 2, 4, 52, "Lowest SWR", &font_body, COLOR_WHITE);
+  format_swr(value, sizeof value, dip.swr);
+  set_slot(v, 3, (SCREEN_W - gfx_text_width(value, &font_big)) / 2, 76, value, &font_big, COLOR_WHITE);
+  if (dip.swr >= 9.995f) {  // off the scale everywhere: there's no dip to name or trim to
+    set_slot(v, 4, 4, 128, "SWR above 10", &font_body, COLOR_NOTICE);
+    set_slot(v, 5, 4, 128 + LINE_H, "Is the antenna attached?", &font_body, COLOR_NOTICE);
+    return;
   }
-  button(0, "Back", true);
+  const uint32_t hz = tune_hz(p->start, p->stop, tune->count, dip.index);
+  q = line;
+  put(&q, end, "at ");
+  format_mhz(q, (size_t)(end - q), hz);
+  q += strlen(q);
+  put(&q, end, " MHz");
+  set_slot(v, 4, 4, 128, line, &font_body, COLOR_WHITE);
+  static const char *const sides[] = {"Below the band: shorten", "In the band", "Above the band: lengthen"};
+  dip_side_t side = tune_side(hz, p->low, p->high);
+  set_slot(v, 5, 4, 128 + LINE_H, sides[side], &font_body, side == DIP_IN ? COLOR_WHITE : COLOR_NOTICE);
+  const unsigned c = tune->cursor < tune->count ? tune->cursor : 0;
+  q = line;
+  format_mhz(q, (size_t)(end - q), tune_hz(p->start, p->stop, tune->count, c));
+  q += strlen(q);
+  put(&q, end, " MHz: ");
+  if (format_swr(value, sizeof value, tune->swr[c])) { put(&q, end, "SWR "); put(&q, end, value); }
+  else put(&q, end, "no reading");
+  set_slot(v, 6, 4, 212, line, &font_body, COLOR_WHITE);
+}
+
+static bool same_slot(const tune_slot_t *a, const tune_slot_t *b) {
+  return a->x == b->x && a->y == b->y && a->font == b->font && a->color == b->color && strcmp(a->text, b->text) == 0;
+}
+
+void draw_tune_view(const tune_view_t *before, const tune_view_t *now) {
+  if (!before) {
+    gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+    button(0, "Back", true);
+  }
+  for (int i = 0; i < TUNE_SLOTS; i++) {
+    const tune_slot_t *n = &now->slot[i];
+    if (before) {
+      const tune_slot_t *b = &before->slot[i];
+      if (same_slot(b, n)) continue;
+      if (b->text[0]) gfx_fill(0, b->y, SCREEN_W, b->font->height, COLOR_BLACK);  // the old line's strip
+    }
+    if (n->text[0]) {
+      if (before) gfx_fill(0, n->y, SCREEN_W, n->font->height, COLOR_BLACK);
+      gfx_text(n->x, n->y, n->text, n->font, n->color);
+    }
+  }
+}
+
+void draw_tune(unsigned preset, const tune_t *tune) {
+  static tune_view_t v;  // static: the NanoVNA's sweep thread has a small stack
+  tune_view(preset, tune, &v);
+  draw_tune_view(NULL, &v);
 }
 
 bool tune_back_at(int x, int y) { return on_button(0, x, y); }

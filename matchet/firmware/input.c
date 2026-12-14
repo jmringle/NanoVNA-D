@@ -53,8 +53,13 @@ uint8_t operation_requested = OP_NONE;
 
 static ui_state_t state;
 static bool redraw = true;
+// Tune Mode redraws only the lines that changed (a whole-screen redraw after each sweep flashes): what's
+// on the LCD, while it's Tune Mode's and nothing has drawn over it.
+static tune_view_t tune_shown, tune_next;
+static bool tune_on_lcd;
 
-void matchet_request_redraw(void) { redraw = true; }
+static void redraw_all(void) { redraw = true; tune_on_lcd = false; }
+void matchet_request_redraw(void) { redraw_all(); }
 
 static uint16_t btn_check(void)
 {
@@ -265,7 +270,7 @@ static void calibration_point(int lx, int ly, int16_t *data) {
 void ui_touch_cal_exec(void) {
   calibration_point(CALIBRATION_OFFSET, CALIBRATION_OFFSET, &config._touch_cal[0]);
   calibration_point(LCD_WIDTH - 1 - CALIBRATION_OFFSET, LCD_HEIGHT - 1 - CALIBRATION_OFFSET, &config._touch_cal[2]);
-  redraw = true;
+  redraw_all();  // it drew over the screen
 }
 
 // The touchtest USB command: a dot wherever the panel is touched, until the jog is pressed.
@@ -280,7 +285,7 @@ void ui_touch_draw_test(void) {
     }
     chThdSleepMilliseconds(20);
   }
-  redraw = true;
+  redraw_all();  // it drew over the screen
 }
 
 // The msg USB command: delay 0 waits for a press, as in NanoVNA-D.
@@ -289,7 +294,7 @@ void ui_message_box(const char *header, const char *text, uint32_t delay) {
   do {
     chThdSleepMilliseconds(delay == 0 ? 50 : delay);
   } while (delay == 0 && btn_check() != EVT_BUTTON_SINGLE_CLICK && touch_check() != EVT_TOUCH_PRESSED);
-  redraw = true;
+  redraw_all();  // it drew over the screen
 }
 
 #ifdef __DFU_SOFTWARE_MODE__
@@ -406,5 +411,13 @@ void ui_init(void) {
 void draw_all(void) {
   if (!redraw) return;
   redraw = false;
-  controls_draw(&state);
+  if (state.screen != SCREEN_TUNE) {
+    tune_on_lcd = false;
+    controls_draw(&state);
+    return;
+  }
+  tune_view(state.selected, &state.tune, &tune_next);
+  draw_tune_view(tune_on_lcd ? &tune_shown : NULL, &tune_next);
+  tune_shown = tune_next;
+  tune_on_lcd = true;
 }
