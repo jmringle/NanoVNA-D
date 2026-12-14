@@ -4,7 +4,7 @@
 
 #include "ui.h"
 
-enum { CHECK_HF = 1, CHECK_VHF = 2 };  // ui_state_t.list_check and check_t.set; 0: none
+enum { CHECK_HF = 1, CHECK_VHF = 2 };  // check_t.set; 0: none
 
 // The presets in a set, in order, into `at` (CHECK_BANDS_MAX of room); how many (0: no such set).
 unsigned check_set(unsigned set, unsigned *at);

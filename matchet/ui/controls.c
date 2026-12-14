@@ -5,10 +5,11 @@
 #include "cal_ranges.h"
 #include "tune.h"
 #include "check.h"
+#include "transformer.h"
 #include "../tables.h"
 
 void controls_init(ui_state_t *ui, const nanovna_ops_t *ops) {
-  *ui = (ui_state_t){.screen = SCREEN_PRESETS, .ops = ops};
+  *ui = (ui_state_t){.screen = SCREEN_HOME, .ops = ops};
 }
 
 static void move(unsigned *focus, ui_event_kind_t kind, unsigned last) {
@@ -18,30 +19,64 @@ static void move(unsigned *focus, ui_event_kind_t kind, unsigned last) {
 
 static void show_detail(ui_state_t *ui) { ui->screen = SCREEN_PRESET_DETAIL; ui->focus = BUTTON_BACK; }
 
-// The list's rows: Check HF bands, Check VHF/UHF, then the presets. The jog goes up from the first
-// preset to the check rows.
-static unsigned list_row(const ui_state_t *ui) { return ui->list_check ? ui->list_check - 1u : ui->selected + 2u; }
-static void set_list_row(ui_state_t *ui, unsigned row) {
-  if (row < 2) { ui->list_check = (uint8_t)(row + 1); return; }
-  ui->list_check = 0;
-  ui->selected = row - 2;
-}
+// Home: one column of buttons; the tools need sweeps, so without them Bands is all there is.
+enum { HOME_BANDS, HOME_CHECK, HOME_TRANSFORMER };
+static const char *const home_labels[] = {"Bands", "Check all bands", "Test transformer"};
+static const char *const check_menu_labels[] = {"HF bands", "VHF/UHF", "Back"};
+#define CHECK_MENU_BACK 2
+
+static bool can_tune(const ui_state_t *ui);
+static unsigned home_count(const ui_state_t *ui) { return can_tune(ui) ? 3 : 1; }
+static void go_home(ui_state_t *ui, unsigned focus) { ui->screen = SCREEN_HOME; ui->focus = focus; }
 
 static void start_check(ui_state_t *ui, unsigned set);
+
+// A column of buttons: the jog moves the highlight, a tap picks; true when one is picked (in ui->focus).
+static bool on_menu(ui_state_t *ui, ui_event_t e, unsigned count) {
+  if (e.kind == UI_LEFT || e.kind == UI_RIGHT) { move(&ui->focus, e.kind, count - 1); return false; }
+  if (e.kind == UI_TOUCH) {
+    int at = menu_button_at(count, e.x, e.y);
+    if (at < 0) return false;
+    ui->focus = (unsigned)at;
+  }
+  return e.kind == UI_PRESS || e.kind == UI_TOUCH;
+}
+
+static void on_home(ui_state_t *ui, ui_event_t e) {
+  if (ui->focus >= home_count(ui)) ui->focus = HOME_BANDS;
+  if (!on_menu(ui, e, home_count(ui))) return;
+  if (ui->focus == HOME_BANDS) { ui->screen = SCREEN_PRESETS; ui->list_back = false; }
+  else if (ui->focus == HOME_CHECK) { ui->screen = SCREEN_CHECK_MENU; ui->focus = 0; }
+  else { ui->screen = SCREEN_TRANSFORMER_SETUP; ui->focus = TRANSFORMER_FOCUS_RATIO; }
+}
+
+static void on_check_menu(ui_state_t *ui, ui_event_t e) {
+  if (!on_menu(ui, e, CHECK_MENU_BACK + 1)) return;
+  if (ui->focus == CHECK_MENU_BACK) go_home(ui, HOME_CHECK);
+  else start_check(ui, ui->focus == 0 ? CHECK_HF : CHECK_VHF);
+}
+
+// The list's rows: Back, then the presets; the jog goes up from the first preset to Back.
+static unsigned list_row(const ui_state_t *ui) { return ui->list_back ? 0 : ui->selected + 1; }
+static void set_list_row(ui_state_t *ui, unsigned row) {
+  ui->list_back = row == 0;
+  if (row) ui->selected = row - 1;
+}
 
 static void on_list(ui_state_t *ui, ui_event_t e) {
   if (e.kind == UI_LEFT || e.kind == UI_RIGHT) {
     unsigned row = list_row(ui);
-    move(&row, e.kind, PRESET_COUNT + 1);
+    move(&row, e.kind, PRESET_COUNT);
     set_list_row(ui, row);
   }
   if (e.kind == UI_TOUCH) {
-    int row = preset_list_row_at(&(preset_list_t){.selected = ui->selected, .check = ui->list_check}, e.x, e.y);
+    const preset_list_t list = {.selected = ui->selected, .back = ui->list_back};
+    int row = preset_list_row_at(&list, e.x, e.y);
     if (row < 0) return;
     set_list_row(ui, (unsigned)row);
   }
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
-  if (ui->list_check) start_check(ui, ui->list_check);
+  if (ui->list_back) { ui->list_back = false; go_home(ui, HOME_BANDS); }
   else show_detail(ui);
 }
 
@@ -185,15 +220,66 @@ static void on_check(ui_state_t *ui, ui_event_t e) {
     ui->focus = (unsigned)at;
   }
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
-  if (ui->focus == CHECK_FOCUS_BACK(c->count)) { ui->screen = SCREEN_PRESETS; ui->list_check = c->set; return; }
+  if (ui->focus == CHECK_FOCUS_BACK(c->count)) { ui->screen = SCREEN_CHECK_MENU; ui->focus = c->set == CHECK_VHF; return; }
   if (ui->focus == CHECK_FOCUS_AGAIN(c->count)) { start_check(ui, c->set); return; }
   if (ui->focus >= c->at) return;  // not swept yet
   ui->selected = c->preset[ui->focus];
-  ui->list_check = 0;
   start_sweeping(ui, SCREEN_CHART);
 }
 
+// The transformer test's setup, knob style: tilting turns the lit option, press moves on (Ratio, Resistor,
+// Start); on the buttons tilting moves, and left past Back returns to Ratio. Nothing sweeps until Start.
+static void step_ratio(transformer_t *t, int by) {
+  t->ratio = (uint8_t)((t->ratio + TRANSFORMER_RATIOS + by) % TRANSFORMER_RATIOS);
+  t->resistor = 0;  // its ideal
+}
+static void step_resistor(transformer_t *t, int by) {
+  const unsigned n = transformer_resistors(t->ratio);
+  t->resistor = (uint8_t)(((int)t->resistor + (int)n + by) % (int)n);
+}
+
+static void on_transformer_setup(ui_state_t *ui, ui_event_t e) {
+  transformer_t *t = &ui->transformer;
+  if (e.kind == UI_LEFT || e.kind == UI_RIGHT) {
+    const int by = e.kind == UI_RIGHT ? 1 : -1;
+    switch (ui->focus) {
+      case TRANSFORMER_FOCUS_RATIO:    step_ratio(t, by); break;
+      case TRANSFORMER_FOCUS_RESISTOR: step_resistor(t, by); break;
+      case TRANSFORMER_FOCUS_BACK:     ui->focus = by > 0 ? TRANSFORMER_FOCUS_START : TRANSFORMER_FOCUS_RATIO; break;
+      default:                         if (by < 0) ui->focus = TRANSFORMER_FOCUS_BACK;
+    }
+    return;
+  }
+  if (e.kind == UI_TOUCH) {
+    int at = transformer_setup_touch_at(e.x, e.y);
+    if (at < 0) return;
+    ui->focus = (unsigned)at;
+    if (at == TRANSFORMER_FOCUS_RATIO) { step_ratio(t, 1); return; }
+    if (at == TRANSFORMER_FOCUS_RESISTOR) { step_resistor(t, 1); return; }
+  }
+  if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
+  switch (ui->focus) {
+    case TRANSFORMER_FOCUS_RATIO:    ui->focus = TRANSFORMER_FOCUS_RESISTOR; break;
+    case TRANSFORMER_FOCUS_RESISTOR: ui->focus = TRANSFORMER_FOCUS_START; break;
+    case TRANSFORMER_FOCUS_BACK:     go_home(ui, HOME_TRANSFORMER); break;
+    default:  // Start
+      t->swept = t->nothing = false;
+      ui->screen = SCREEN_TRANSFORMER;
+      ui->ops->tune(TRANSFORMER_START, TRANSFORMER_STOP);
+  }
+}
+
+// The result: Back is its only button. Leaving stops the sweep, which goes well outside the bands.
+static void on_transformer(ui_state_t *ui, ui_event_t e) {
+  if (e.kind == UI_TOUCH && !transformer_back_at(e.x, e.y)) return;
+  if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
+  if (ui->ops->stop) ui->ops->stop();
+  ui->screen = SCREEN_TRANSFORMER_SETUP;
+  ui->focus = TRANSFORMER_FOCUS_RATIO;
+}
+
 bool controls_sweep_range(const ui_state_t *ui, uint32_t *start, uint32_t *stop) {
+  if (ui->screen == SCREEN_TRANSFORMER) { *start = TRANSFORMER_START; *stop = TRANSFORMER_STOP; return true; }
   const preset_t *p;
   if (ui->screen == SCREEN_TUNE || ui->screen == SCREEN_CHART) p = &presets[ui->selected < PRESET_COUNT ? ui->selected : 0];
   else if (ui->screen == SCREEN_CHECK && ui->check.at < ui->check.count) p = &presets[ui->check.preset[ui->check.at]];
@@ -208,6 +294,11 @@ void controls_sweep(ui_state_t *ui, const float (*gamma)[2], unsigned count) {
   if (gamma == NULL || count < 2) return;  // the sweep didn't finish
   if (ui->screen == SCREEN_CHECK) {
     if (ui->check.at < ui->check.count) check_band_done(ui, gamma, count);
+    return;
+  }
+  if (ui->screen == SCREEN_TRANSFORMER) {
+    transformer_read(gamma, count, ui->transformer.swr, &ui->transformer.nothing);
+    ui->transformer.swept = true;
     return;
   }
   if (ui->screen != SCREEN_TUNE && ui->screen != SCREEN_CHART) return;  // not sweeping
@@ -282,9 +373,13 @@ static void on_done(ui_state_t *ui, ui_event_t e) {
 void controls_event(ui_state_t *ui, ui_event_t e) {
   if (ui->selected >= PRESET_COUNT) ui->selected = 0;
   const bool wizard = ui->screen == SCREEN_CAL_RANGE || ui->screen == SCREEN_CAL_STEP || ui->screen == SCREEN_CAL_DONE;
-  const bool sweeps = ui->screen == SCREEN_TUNE || ui->screen == SCREEN_CHART || ui->screen == SCREEN_CHECK;
+  const bool sweeps = ui->screen == SCREEN_TUNE || ui->screen == SCREEN_CHART || ui->screen == SCREEN_CHECK ||
+                      ui->screen == SCREEN_CHECK_MENU ||
+                      ui->screen == SCREEN_TRANSFORMER_SETUP || ui->screen == SCREEN_TRANSFORMER;
   if ((wizard && !can_calibrate(ui)) || (sweeps && !can_tune(ui))) { show_detail(ui); return; }
   switch (ui->screen) {
+    case SCREEN_HOME:          on_home(ui, e); break;
+    case SCREEN_CHECK_MENU:    on_check_menu(ui, e); break;
     case SCREEN_PRESETS:       on_list(ui, e); break;
     case SCREEN_PRESET_DETAIL: on_detail(ui, e); break;
     case SCREEN_CAL_RANGE:     on_range(ui, e); break;
@@ -293,12 +388,17 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
     case SCREEN_TUNE:          on_tune(ui, e); break;
     case SCREEN_CHART:         on_chart(ui, e); break;
     case SCREEN_CHECK:         on_check(ui, e); break;
+    case SCREEN_TRANSFORMER_SETUP: on_transformer_setup(ui, e); break;
+    case SCREEN_TRANSFORMER:   on_transformer(ui, e); break;
   }
 }
 
 void controls_draw(const ui_state_t *ui) {
   switch (ui->screen) {
-    case SCREEN_PRESETS:       draw_preset_list(&(preset_list_t){.selected = ui->selected, .check = ui->list_check}); break;
+    case SCREEN_HOME:          draw_menu("Matchet", home_labels, home_count(ui), ui->focus); break;
+    case SCREEN_CHECK_MENU:    draw_menu("Check all bands", check_menu_labels, CHECK_MENU_BACK + 1, ui->focus); break;
+    case SCREEN_PRESETS:       { const preset_list_t list = {.selected = ui->selected, .back = ui->list_back};
+                                 draw_preset_list(&list); } break;
     case SCREEN_PRESET_DETAIL: draw_preset_detail(ui->selected, ui->focus, can_tune(ui), can_calibrate(ui)); break;
     case SCREEN_CAL_RANGE:     draw_cal_range(ui->selected, ui->focus); break;
     case SCREEN_CAL_STEP:      draw_cal_step(ui->range, ui->selected, ui->standard, ui->verdict, ui->focus); break;
@@ -306,5 +406,7 @@ void controls_draw(const ui_state_t *ui) {
     case SCREEN_TUNE:          draw_tune(ui->selected, &ui->tune); break;
     case SCREEN_CHART:         draw_chart(ui); break;
     case SCREEN_CHECK:         draw_check(ui); break;
+    case SCREEN_TRANSFORMER_SETUP: draw_transformer_setup(ui); break;
+    case SCREEN_TRANSFORMER:   draw_transformer(ui); break;
   }
 }

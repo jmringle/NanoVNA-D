@@ -45,6 +45,7 @@ static ui_state_t tuning(const char *preset) {
   ui_state_t ui;
   tuned[0] = 0;
   controls_init(&ui, &ops);
+  controls_event(&ui, jog(UI_PRESS));  // Home: Bands
   ui.selected = preset_index(preset);
   controls_event(&ui, jog(UI_PRESS));  // open the preset
   controls_event(&ui, jog(UI_RIGHT));  // Back -> Tune
@@ -211,6 +212,7 @@ static void press_or_back_leaves_and_other_sweeps_are_ignored(void) {
   CHECK(ui.screen == SCREEN_PRESET_DETAIL, "a tap on Back leaves");
   ui_state_t plain;
   controls_init(&plain, NULL);
+  controls_event(&plain, jog(UI_PRESS));  // Home: Bands
   controls_event(&plain, jog(UI_PRESS));
   CHECK(shown(&plain, "Tune") == NULL, "no NanoVNA functions: no Tune button");
 }

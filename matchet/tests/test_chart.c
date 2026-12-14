@@ -48,6 +48,7 @@ static ui_state_t charting(const char *preset) {
   ui_state_t ui;
   swept[0] = 0;
   controls_init(&ui, &ops);
+  controls_event(&ui, jog(UI_PRESS));  // Home: Bands
   ui.selected = preset_index(preset);
   controls_event(&ui, jog(UI_PRESS));
   controls_event(&ui, jog(UI_RIGHT));

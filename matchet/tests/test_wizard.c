@@ -78,6 +78,7 @@ static ui_state_t at_ranges(const char *preset) {
   reset_fake();
   ui_state_t ui;
   controls_init(&ui, &ops);
+  controls_event(&ui, jog(UI_PRESS));  // Home: Bands
   ui.selected = preset_index(preset);
   controls_event(&ui, jog(UI_PRESS));   // open the preset
   controls_event(&ui, jog(UI_RIGHT));   // Back -> Calibrate

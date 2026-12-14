@@ -53,14 +53,15 @@ static char range_of(const char *name, char *out, size_t size) {
   return 0;
 }
 
-// The preset list, then up from the first preset to a check row, and press.
+// Home, Check all bands, then the set's button, and press.
 static ui_state_t checking(unsigned set) {
   ui_state_t ui;
   swept[0] = 0;
   sweeps_asked = 0;
   controls_init(&ui, &ops);
-  controls_event(&ui, jog(UI_LEFT));                       // 160m -> Check VHF/UHF
-  if (set == CHECK_HF) controls_event(&ui, jog(UI_LEFT));  // -> Check HF bands
+  controls_event(&ui, jog(UI_RIGHT));                       // Bands -> Check all bands
+  controls_event(&ui, jog(UI_PRESS));
+  if (set == CHECK_VHF) controls_event(&ui, jog(UI_RIGHT));  // HF bands -> VHF/UHF
   controls_event(&ui, jog(UI_PRESS));
   return ui;
 }
@@ -93,31 +94,32 @@ static void the_sets(void) {
   CHECK(check_set(0, at) == 0 && check_set(3, at) == 0, "no other sets");
 }
 
-static void the_list_has_two_check_rows_above_the_presets(void) {
+static bool lit(const ui_state_t *ui, const char *label) {
+  const sim_text_t *t = shown(ui, label);
+  return t && sim_pixel(t->x - 2, t->y + 1) == COLOR_SELECTED;
+}
+
+// Check all bands (Home criterion 4): a menu of the sets and Back; the check's Back returns to it.
+static void check_all_bands_is_a_menu_on_home(void) {
   ui_state_t ui;
   controls_init(&ui, &ops);
-  CHECK(shown(&ui, "Check HF bands") != NULL && shown(&ui, "Check VHF/UHF") != NULL, "both rows at the top");
-  const sim_text_t *hf = shown(&ui, "Check HF bands"), *first = shown(&ui, "160m");
-  CHECK(hf && first && hf->y < first->y, "above the presets");
-  CHECK(sim_pixel(2, first->y + 1) == COLOR_SELECTED, "the first preset starts highlighted");
-  controls_event(&ui, jog(UI_LEFT));
-  const sim_text_t *vhf = shown(&ui, "Check VHF/UHF");
-  CHECK(vhf && sim_pixel(2, vhf->y + 1) == COLOR_SELECTED, "up: Check VHF/UHF");
-  controls_event(&ui, jog(UI_LEFT));
-  controls_event(&ui, jog(UI_LEFT));  // past the top: stays
-  hf = shown(&ui, "Check HF bands");
-  CHECK(hf && sim_pixel(2, hf->y + 1) == COLOR_SELECTED, "up again: Check HF bands, the top");
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_CHECK_MENU && shown(&ui, "HF bands") && shown(&ui, "VHF/UHF") && shown(&ui, "Back"),
+        "the menu: HF bands, VHF/UHF, Back");
+  CHECK(lit(&ui, "HF bands") && sweeps_asked == 0, "HF first, nothing swept yet");
   controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_PRESS));
-  CHECK(ui.screen == SCREEN_PRESET_DETAIL && ui.selected == preset_index("160m"), "down twice and press: 160m");
-  controls_init(&ui, &ops);
-  vhf = shown(&ui, "Check VHF/UHF");
-  if (vhf) controls_event(&ui, tap(vhf));
-  CHECK(ui.screen == SCREEN_CHECK, "a tap opens the check");
-  controls_init(&ui, &ops);
-  for (unsigned i = 0; i < PRESET_COUNT + 5; i++) controls_event(&ui, jog(UI_RIGHT));
-  CHECK(ui.selected == PRESET_COUNT - 1 && shown(&ui, presets[PRESET_COUNT - 1].name) != NULL, "the last preset still scrolls into view");
+  CHECK(ui.screen == SCREEN_HOME && lit(&ui, "Check all bands"), "its Back: Home, on Check all bands");
+  ui = checking(CHECK_VHF);
+  CHECK(ui.screen == SCREEN_CHECK && shown(&ui, "Check VHF/UHF"), "VHF/UHF opens its check");
+  const sim_text_t *back = shown(&ui, "Back");
+  if (back) controls_event(&ui, tap(back));
+  CHECK(ui.screen == SCREEN_CHECK_MENU && lit(&ui, "VHF/UHF"), "the check's Back: the menu, on VHF/UHF");
+  const sim_text_t *hf = shown(&ui, "HF bands");
+  if (hf) controls_event(&ui, tap(hf));
+  CHECK(ui.screen == SCREEN_CHECK && shown(&ui, "Check HF bands"), "a tap opens HF");
 }
 
 static void it_sweeps_each_band_in_turn(void) {
@@ -212,9 +214,7 @@ static void after_the_check(void) {
   ui = checking(CHECK_VHF);
   const sim_text_t *back = shown(&ui, "Back");
   if (back) controls_event(&ui, tap(back));
-  CHECK(ui.screen == SCREEN_PRESETS, "Back, even while sweeping: the list");
-  const sim_text_t *vhf = shown(&ui, "Check VHF/UHF");
-  CHECK(vhf && sim_pixel(2, vhf->y + 1) == COLOR_SELECTED, "on the check's row");
+  CHECK(ui.screen == SCREEN_CHECK_MENU, "Back, even while sweeping: the menu");
   ui = checking(CHECK_VHF);
   controls_event(&ui, jog(UI_LEFT));  // while sweeping: rows not done can't open
   controls_event(&ui, jog(UI_PRESS));
@@ -256,7 +256,7 @@ static void updates_end_up_as_a_full_redraw(void) {
 
 int main(void) {
   the_sets();
-  the_list_has_two_check_rows_above_the_presets();
+  check_all_bands_is_a_menu_on_home();
   it_sweeps_each_band_in_turn();
   the_verdicts();
   after_the_check();

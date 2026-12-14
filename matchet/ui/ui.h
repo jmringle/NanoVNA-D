@@ -12,7 +12,8 @@
 typedef enum { ANTENNA_DIPOLE, ANTENNA_VERTICAL, ANTENNA_EFHW, ANTENNA_OTHER, ANTENNA_TYPES } antenna_t;
 #define ANTENNA_PRESETS 32  // room for every preset (tables.h's PRESET_COUNT; the chart test checks it)
 
-typedef enum { SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_TUNE, SCREEN_CHART, SCREEN_CHECK } screen_t;
+typedef enum { SCREEN_HOME, SCREEN_CHECK_MENU, SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_TUNE, SCREEN_CHART, SCREEN_CHECK,
+               SCREEN_TRANSFORMER_SETUP, SCREEN_TRANSFORMER } screen_t;
 typedef enum { UI_LEFT, UI_RIGHT, UI_PRESS, UI_TOUCH } ui_event_kind_t;
 typedef struct { ui_event_kind_t kind; int x, y; } ui_event_t;  // x, y: a touch, portrait screen pixels
 
@@ -37,6 +38,8 @@ typedef struct {
   void (*cancel)(void);
   // Tune Mode and Charts: sweep start..stop over and over; each finished sweep comes back through controls_sweep.
   void (*tune)(uint32_t start, uint32_t stop);
+  // Stop sweeping until the next tune: leaving a test whose sweep goes outside the bands (the transformer's).
+  void (*stop)(void);
 } nanovna_ops_t;  // a function left NULL hides what needs it (Calibrate; Tune and Chart)
 
 #define TUNE_POINTS 101  // the most points a NanoVNA-H sweep has (nanovna.h SWEEP_POINTS_MAX)
@@ -58,6 +61,14 @@ typedef struct {
   uint8_t dip[CHECK_BANDS_MAX];         // CHECK_DIP_
 } check_t;
 
+// The transformer test: the ratio and resistor picked (transformer.h), and the last sweep's band readings.
+#define TRANSFORMER_BANDS 10
+typedef struct {
+  uint8_t ratio, resistor;
+  bool swept, nothing;              // a sweep came in; every point of it read over 10
+  uint16_t swr[TRANSFORMER_BANDS];  // hundredths of SWR (transformer.h's _NONE and _OVER)
+} transformer_t;
+
 typedef struct {
   screen_t screen;
   unsigned selected;     // the preset, an index into presets[] (tables.h)
@@ -70,8 +81,9 @@ typedef struct {
   tune_t tune;           // the last sweep, for Tune Mode and Charts
   uint8_t antenna[ANTENNA_PRESETS];  // Charts: each preset's antenna type, for the trim in inches
   bool smith;            // Charts: the Smith chart, not the SWR graph
-  uint8_t list_check;    // the preset list: a check row highlighted (check.h's set), not a preset; 0: a preset
+  bool list_back;        // the preset list: its Back row highlighted, not the preset
   check_t check;         // Antenna Check
+  transformer_t transformer;  // the transformer test
   const nanovna_ops_t *ops;
 } ui_state_t;
 

@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include "sim.h"
 #include "../ui/check.h"
+#include "../ui/screens.h"
+#include "../ui/transformer.h"
 #include "../ui/ui.h"
 #include "../tables.h"
 #include "../ui/cal_ranges.h"
@@ -41,6 +43,7 @@ static unsigned wizard(unsigned preset, const char *folder, bool saves) {
   char name[64];
   unsigned shots = 0;
   controls_init(&ui, &sim_ops);
+  press(&ui);  // Home: Bands
   ui.selected = preset;
   press(&ui);
   right(&ui);  // Tune
@@ -73,6 +76,7 @@ static unsigned tune(unsigned preset, const char *folder) {
   float g[TUNE_POINTS][2];  // gamma on the real axis for SWR s: (s - 1) / (s + 1)
   unsigned shots = 0;
   controls_init(&ui, &sim_ops);
+  press(&ui);  // Home: Bands
   ui.selected = preset;
   press(&ui);
   right(&ui);
@@ -106,6 +110,7 @@ static unsigned chart(unsigned preset, const char *folder) {
   float g[TUNE_POINTS][2];
   unsigned shots = 0;
   controls_init(&ui, &sim_ops);
+  press(&ui);  // Home: Bands
   ui.selected = preset;
   press(&ui);
   right(&ui);
@@ -147,9 +152,10 @@ static unsigned check(unsigned set, const char *folder) {
   float g[TUNE_POINTS][2];
   unsigned shots = 0;
   controls_init(&ui, &sim_ops);
-  controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
-  if (set == CHECK_HF) controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
-  snprintf(name, sizeof name, "check-%u-list", set); shot(&ui, folder, name); shots++;
+  right(&ui);  // Home: Check all bands
+  press(&ui);
+  if (set == CHECK_VHF) right(&ui);
+  snprintf(name, sizeof name, "check-%u-menu", set); shot(&ui, folder, name); shots++;
   press(&ui);
   snprintf(name, sizeof name, "check-%u-waiting", set); shot(&ui, folder, name); shots++;
   for (unsigned b = 0; b < ui.check.count; b++) {
@@ -171,12 +177,83 @@ static unsigned check(unsigned set, const char *folder) {
   return shots;
 }
 
+// The transformer test: the list's row, the setup with every ratio and resistor (and each button focused),
+// then the result waiting, good, mixed, nothing on the output and no reading, for the ideal and a common resistor.
+static float sim_swr(unsigned kind, unsigned i) {
+  switch (kind) {
+    case 0: return 1.05f + 0.003f * (float)i;          // good everywhere
+    case 1: return 1.2f + 0.03f * (float)i;            // worse with frequency: red on the high bands
+    case 2: return 39.0f;                              // nothing on the output
+    default: return i % 2 ? 0.0f / 0.0f : 1.4f;        // some points unread
+  }
+}
+
+static unsigned transformer(const char *folder) {
+  ui_state_t ui;
+  char name[64];
+  float g[TUNE_POINTS][2];
+  unsigned shots = 0;
+  controls_init(&ui, &sim_ops);
+  right(&ui);
+  right(&ui);  // Home: Test transformer
+  shot(&ui, folder, "transformer-home"); shots++;
+  press(&ui);
+  for (unsigned r = 0; r < TRANSFORMER_RATIOS; r++) {
+    press(&ui);  // on to Resistor
+    for (unsigned i = 0; i < transformer_resistors(r); i++) {
+      snprintf(name, sizeof name, "transformer-setup-%u-%u", r, i); shot(&ui, folder, name); shots++;
+      right(&ui);  // the next resistor
+    }
+    press(&ui);  // Start
+    controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
+    controls_event(&ui, (ui_event_t){.kind = UI_LEFT});  // past Back: Ratio
+    right(&ui);  // the next ratio
+  }
+  press(&ui);
+  press(&ui);
+  shot(&ui, folder, "transformer-setup-start"); shots++;
+  controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
+  shot(&ui, folder, "transformer-setup-back"); shots++;
+  for (unsigned pick = 0; pick < 2; pick++) {  // 49:1 with its ideal 2450, then with 2200
+    ui.transformer.ratio = 3;
+    ui.transformer.resistor = (uint8_t)pick;
+    ui.screen = SCREEN_TRANSFORMER_SETUP;
+    ui.focus = TRANSFORMER_FOCUS_START;
+    press(&ui);
+    snprintf(name, sizeof name, "transformer-%u-waiting", pick); shot(&ui, folder, name); shots++;
+    for (unsigned kind = 0; kind < 4; kind++) {
+      for (unsigned i = 0; i < TUNE_POINTS; i++) {
+        const float s = sim_swr(kind, i);
+        g[i][0] = s != s ? s : (s - 1.0f) / (s + 1.0f);
+        g[i][1] = s != s ? s : 0.0f;
+      }
+      controls_sweep(&ui, (const float (*)[2])g, TUNE_POINTS);
+      snprintf(name, sizeof name, "transformer-%u-result-%u", pick, kind); shot(&ui, folder, name); shots++;
+    }
+  }
+  return shots;
+}
+
 // Every path so far, with the jog alone: down the list, opening each preset and coming back.
 int main(int argc, char **argv) {
   if (argc != 2) { fprintf(stderr, "usage: sim <output folder>\n"); return 2; }
   ui_state_t ui;
-  controls_init(&ui, NULL);
   unsigned screens = 0;
+  controls_init(&ui, &sim_ops);  // Home, each button lit
+  for (unsigned i = 0; i < 3; i++) {
+    char name[64];
+    snprintf(name, sizeof name, "home-%u", i);
+    shot(&ui, argv[1], name);
+    right(&ui);
+    screens++;
+  }
+  controls_init(&ui, NULL);
+  shot(&ui, argv[1], "home-no-sweeps");
+  press(&ui);  // Bands
+  controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
+  shot(&ui, argv[1], "presets-back");
+  right(&ui);
+  screens += 2;
   for (unsigned i = 0; i < PRESET_COUNT; i++) {
     char name[64];
     snprintf(name, sizeof name, "presets-%02u", i);
@@ -192,6 +269,7 @@ int main(int argc, char **argv) {
   for (unsigned i = 0; i < PRESET_COUNT; i++) screens += tune(i, argv[1]);
   for (unsigned i = 0; i < PRESET_COUNT; i++) screens += chart(i, argv[1]);  // 160m: a failed save
   screens += check(CHECK_HF, argv[1]) + check(CHECK_VHF, argv[1]);
+  screens += transformer(argv[1]);
   printf("%s: %u screens\n", failures ? "FAILED" : "ok", screens);
   return failures ? 1 : 0;
 }

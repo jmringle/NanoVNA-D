@@ -56,7 +56,7 @@ static bool redraw = true;
 // Tune Mode redraws only the lines that changed (a whole-screen redraw after each sweep flashes): what's
 // on the LCD, while it's Tune Mode's and nothing has drawn over it.
 // Charts do the same with the trace. One screen at a time, so they share the memory.
-static union { tune_view_t tune; chart_view_t chart; check_view_t check; } shown;
+static union { tune_view_t tune; chart_view_t chart; check_view_t check; transformer_view_t transformer; } shown;
 static bool view_on_lcd;  // shown.<screen> is what's on the LCD
 
 static void redraw_all(void) { redraw = true; view_on_lcd = false; }
@@ -369,9 +369,13 @@ static void tune_sweep(uint32_t start, uint32_t stop) {
   skip_next_sweep = true;
   set_sweep_frequency(ST_START, start);  // start first: NanoVNA-D only ever raises the stop to meet it
   set_sweep_frequency(ST_STOP, stop);
+  sweep_mode |= SWEEP_ENABLE;  // resume (main.c's resume_sweep is static): after the transformer's stop or a computer's pause
 }
 
-static const nanovna_ops_t ops = {.tune = tune_sweep};  // calibration: not yet (measure, save, cancel)
+// Leaving the transformer test: no more sweeps (1.8-54 MHz, well outside the bands) until the next tune.
+static void stop_sweep(void) { pause_sweep(); }
+
+static const nanovna_ops_t ops = {.tune = tune_sweep, .stop = stop_sweep};  // calibration: not yet
 
 // A sweep finished (main.c asks for REDRAW_PLOT): in Tune Mode, Charts or Antenna Check, its S11 per point
 // (measured[0], already calibrated) goes to the controls, which work out SWR (ui/tune.c, tested on the PC).
@@ -411,6 +415,8 @@ void draw_all(void) {
     draw_chart_update(&state, &shown.chart, view_on_lcd);
   } else if (state.screen == SCREEN_CHECK) {
     draw_check_update(&state, &shown.check, view_on_lcd);
+  } else if (state.screen == SCREEN_TRANSFORMER) {
+    draw_transformer_update(&state, &shown.transformer, view_on_lcd);
   } else {
     controls_draw(&state);
     view_on_lcd = false;

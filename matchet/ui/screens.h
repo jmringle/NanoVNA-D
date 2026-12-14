@@ -7,12 +7,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// The list: two check rows (check.h's sets), then the presets. `check` is the highlighted check row (its
-// set), or 0 when it's the preset `selected` (an index into presets[], tables.h).
-typedef struct { unsigned selected, check; } preset_list_t;
+// Home and the check menu: a title and one column of full-width buttons, `focus` lit.
+void draw_menu(const char *title, const char *const *labels, unsigned count, unsigned focus);
+int menu_button_at(unsigned count, int x, int y);  // the button under a touch, or -1
+
+// The list: a Back row, then the presets. `back`: the Back row is lit, not the preset `selected` (an index
+// into presets[], tables.h).
+typedef struct { unsigned selected; bool back; } preset_list_t;
 
 void draw_preset_list(const preset_list_t *list);
-int preset_list_row_at(const preset_list_t *list, int x, int y);  // the row under a touch (0, 1: the checks), or -1
+int preset_list_row_at(const preset_list_t *list, int x, int y);  // the row under a touch (0: Back), or -1
 
 #include "ui.h"
 #include "gfx.h"
@@ -89,6 +93,21 @@ void draw_check_view(const check_view_t *before, const check_view_t *now);  // b
 void draw_check(const ui_state_t *ui);
 void draw_check_update(const ui_state_t *ui, check_view_t *shown, bool on_lcd);  // as draw_chart_update
 int check_touch_at(unsigned count, int x, int y);  // a row, or CHECK_FOCUS_BACK/_AGAIN(count), or -1
+
+// The transformer test: the setup (focus: the ratio, the resistor, Back, Start), then the live result.
+enum { TRANSFORMER_FOCUS_RATIO, TRANSFORMER_FOCUS_RESISTOR, TRANSFORMER_FOCUS_BACK, TRANSFORMER_FOCUS_START };
+void draw_transformer_setup(const ui_state_t *ui);
+int transformer_setup_touch_at(int x, int y);  // a TRANSFORMER_FOCUS_, or -1
+enum { TRANSFORMER_WAITING, TRANSFORMER_READ, TRANSFORMER_NOTHING };
+typedef struct {
+  uint16_t swr[TRANSFORMER_BANDS];
+  uint8_t ratio, resistor, state, good;  // state: TRANSFORMER_WAITING...; good: bands at SWR 2 or under
+} transformer_view_t;
+void transformer_view(const ui_state_t *ui, transformer_view_t *out);
+void draw_transformer_view(const transformer_view_t *before, const transformer_view_t *now);  // before NULL: all
+void draw_transformer(const ui_state_t *ui);
+void draw_transformer_update(const ui_state_t *ui, transformer_view_t *shown, bool on_lcd);  // as draw_chart_update
+bool transformer_back_at(int x, int y);  // the result's Back button
 
 void format_mhz(char *out, size_t size, uint32_t hz);  // 6785500 is "6.7855", 108000000 is "108"
 

@@ -7,6 +7,7 @@
 #include "cal_ranges.h"
 #include "tune.h"
 #include "check.h"
+#include "transformer.h"
 
 #define ROW_H 24  // the 21 px line plus room for the highlight
 #define TITLE_H 28
@@ -21,7 +22,6 @@ static const struct { int x, y, w; } buttons[8] = {
 };
 
 static unsigned list_rows(void) { return (SCREEN_H - TITLE_H) / ROW_H; }
-#define LIST_CHECKS 2  // the check rows above the presets
 
 // The first row shown: the list scrolls just enough to keep the highlighted one on screen.
 static unsigned list_top(unsigned row) {
@@ -29,27 +29,48 @@ static unsigned list_top(unsigned row) {
 }
 
 static unsigned highlighted_row(const preset_list_t *list) {
-  if (list->check == CHECK_HF || list->check == CHECK_VHF) return list->check - 1;
-  return (list->selected < PRESET_COUNT ? list->selected : 0) + LIST_CHECKS;
+  return list->back ? 0 : (list->selected < PRESET_COUNT ? list->selected : 0) + 1;
 }
 
-// The preset list: a title, the two check rows, then one row per preset.
+// The preset list: a title, the Back row, then one row per preset.
 void draw_preset_list(const preset_list_t *list) {
   gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
   gfx_text(4, 4, "Presets", &font_body, COLOR_WHITE);
   const unsigned lit = highlighted_row(list), top = list_top(lit);
-  for (unsigned r = top; r < PRESET_COUNT + LIST_CHECKS && r < top + list_rows(); r++) {
+  for (unsigned r = top; r < PRESET_COUNT + 1 && r < top + list_rows(); r++) {
     int y = TITLE_H + (int)(r - top) * ROW_H;
     if (r == lit) gfx_fill(0, y, SCREEN_W, ROW_H, COLOR_SELECTED);
-    const char *name = r < LIST_CHECKS ? check_set_title(r + 1) : presets[r - LIST_CHECKS].name;
-    gfx_text(8, y + (ROW_H - font_body.height) / 2, name, &font_body, r < LIST_CHECKS ? COLOR_BAND : COLOR_WHITE);
+    gfx_text(8, y + (ROW_H - font_body.height) / 2, r ? presets[r - 1].name : "Back", &font_body,
+             r ? COLOR_WHITE : COLOR_BAND);
   }
 }
 
 int preset_list_row_at(const preset_list_t *list, int x, int y) {
   if (x < 0 || x >= SCREEN_W || y < TITLE_H || y >= SCREEN_H) return -1;
   const unsigned shown = (unsigned)(y - TITLE_H) / ROW_H, r = list_top(highlighted_row(list)) + shown;
-  return r < PRESET_COUNT + LIST_CHECKS && shown < list_rows() ? (int)r : -1;
+  return r < PRESET_COUNT + 1 && shown < list_rows() ? (int)r : -1;
+}
+
+// Home and the check menu: full-width buttons down the screen.
+#define MENU_TOP 40
+#define MENU_H 48
+#define MENU_STEP 58
+
+void draw_menu(const char *title, const char *const *labels, unsigned count, unsigned focus) {
+  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+  gfx_text(4, 4, title, &font_body, COLOR_WHITE);
+  for (unsigned i = 0; i < count; i++) {
+    const int y = MENU_TOP + (int)i * MENU_STEP;
+    gfx_fill(8, y, SCREEN_W - 16, MENU_H, i == focus ? COLOR_SELECTED : COLOR_BUTTON);
+    gfx_text((SCREEN_W - gfx_text_width(labels[i], &font_body)) / 2, y + (MENU_H - font_body.height) / 2,
+             labels[i], &font_body, COLOR_WHITE);
+  }
+}
+
+int menu_button_at(unsigned count, int x, int y) {
+  if (x < 8 || x >= SCREEN_W - 8 || y < MENU_TOP) return -1;
+  const unsigned i = (unsigned)(y - MENU_TOP) / MENU_STEP;
+  return i < count && (y - MENU_TOP) % MENU_STEP < MENU_H ? (int)i : -1;
 }
 
 // Text built into a buffer without the C library's printf (it needs a heap the NanoVNA doesn't have).
@@ -350,7 +371,7 @@ void draw_tune_view(const tune_view_t *before, const tune_view_t *now) {
 
 // Scratch for drawing a whole Tune or Chart screen: static, as the NanoVNA's sweep thread has a small stack,
 // and shared, as RAM is short and one screen draws at a time.
-static union { tune_view_t tune; chart_view_t chart; check_view_t check; } scratch;
+static union { tune_view_t tune; chart_view_t chart; check_view_t check; transformer_view_t transformer; } scratch;
 
 void draw_tune(unsigned preset, const tune_t *tune) {
   tune_view(preset, tune, &scratch.tune);
@@ -747,3 +768,133 @@ int check_touch_at(unsigned count, int x, int y) {
   const unsigned i = (unsigned)(y - CHECK_TOP) / CHECK_ROW_H;
   return i < count ? (int)i : -1;
 }
+
+// The transformer test's setup: the ratio and resistor rows, what to connect, the restricted-band rule.
+#define SETUP_ROW_Y 32
+#define SETUP_ROW_H 24
+
+static void setup_row(int row, const char *label, const char *value, bool focused) {
+  const int y = SETUP_ROW_Y + row * SETUP_ROW_H, ty = y + (SETUP_ROW_H - font_body.height) / 2;
+  gfx_fill(0, y, SCREEN_W, SETUP_ROW_H, focused ? COLOR_SELECTED : COLOR_BLACK);
+  gfx_text(8, ty, label, &font_body, COLOR_WHITE);
+  gfx_text(92, ty, value, &font_body, COLOR_WHITE);
+}
+
+static void put_ohms(char **p, char *end, unsigned ratio, unsigned i) {
+  put_uint(p, end, transformer_resistor(ratio, i), 1);
+  put(p, end, " ohm");
+}
+
+void draw_transformer_setup(const ui_state_t *ui) {
+  const transformer_t *t = &ui->transformer;
+  char value[24], *p = value;
+  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+  gfx_text(4, 4, "Test transformer", &font_body, COLOR_WHITE);
+  setup_row(0, "Ratio", transformer_ratio_name(t->ratio), ui->focus == TRANSFORMER_FOCUS_RATIO);
+  put_ohms(&p, value + sizeof value, t->ratio, t->resistor);
+  if (t->resistor == 0) put(&p, value + sizeof value, ", ideal");
+  setup_row(1, "Resistor", value, ui->focus == TRANSFORMER_FOCUS_RESISTOR);
+  gfx_text(4, 92, "Take the antenna wire off", &font_body, COLOR_WHITE);
+  gfx_text(4, 92 + LINE_H, "and put the resistor on its", &font_body, COLOR_WHITE);
+  gfx_text(4, 92 + 2 * LINE_H, "output; input to PORT 1.", &font_body, COLOR_WHITE);
+  gfx_text(4, 170, "Sweeps 1.8-54 MHz, through", &font_body, COLOR_NOTICE);
+  gfx_text(4, 170 + LINE_H, "restricted bands.", &font_body, COLOR_NOTICE);
+  gfx_text(4, 170 + 2 * LINE_H, "47 CFR 15.205(a): keep it brief", &font_body, COLOR_NOTICE);
+  button(0, "Back", ui->focus == TRANSFORMER_FOCUS_BACK);
+  button(1, "Start", ui->focus == TRANSFORMER_FOCUS_START);
+}
+
+int transformer_setup_touch_at(int x, int y) {
+  if (on_button(0, x, y)) return TRANSFORMER_FOCUS_BACK;
+  if (on_button(1, x, y)) return TRANSFORMER_FOCUS_START;
+  if (x < 0 || x >= SCREEN_W || y < SETUP_ROW_Y || y >= SETUP_ROW_Y + 2 * SETUP_ROW_H) return -1;
+  return (y - SETUP_ROW_Y) / SETUP_ROW_H == 0 ? TRANSFORMER_FOCUS_RATIO : TRANSFORMER_FOCUS_RESISTOR;
+}
+
+// The result: two columns of five bands, a summary above, the app's notes below.
+#define RESULT_TOP 56
+#define RESULT_ROW_H 24
+#define RESULT_COL_W 120
+#define MATCHED_HUNDREDTHS 200  // the app's MATCHED: SWR 2 or under
+
+void transformer_view(const ui_state_t *ui, transformer_view_t *v) {
+  const transformer_t *t = &ui->transformer;
+  memset(v, 0, sizeof *v);
+  v->ratio = t->ratio;
+  v->resistor = t->resistor;
+  v->state = !t->swept ? TRANSFORMER_WAITING : t->nothing ? TRANSFORMER_NOTHING : TRANSFORMER_READ;
+  if (!t->swept) return;
+  for (unsigned b = 0; b < TRANSFORMER_BANDS; b++) {
+    v->swr[b] = t->swr[b];
+    v->good += t->swr[b] != TRANSFORMER_SWR_NONE && t->swr[b] <= MATCHED_HUNDREDTHS;
+  }
+}
+
+static void transformer_cell(const transformer_view_t *v, unsigned b) {
+  const int x = (int)(b / 5) * RESULT_COL_W, y = RESULT_TOP + (int)(b % 5) * RESULT_ROW_H;
+  const int ty = y + (RESULT_ROW_H - font_body.height) / 2;
+  gfx_fill(x, y, RESULT_COL_W, RESULT_ROW_H, COLOR_BLACK);
+  gfx_text(x + 8, ty, transformer_band(b), &font_body, COLOR_WHITE);
+  if (v->state == TRANSFORMER_WAITING) return;
+  const uint16_t h = v->swr[b];
+  if (h == TRANSFORMER_SWR_NONE) { gfx_text(x + 64, ty, "--", &font_body, COLOR_NOTICE); return; }
+  char value[8];
+  format_swr(value, sizeof value, h == TRANSFORMER_SWR_OVER ? TUNE_OFF_SCALE : (float)h / 100.0f);
+  gfx_text(x + 64, ty, value, &font_body, h <= MATCHED_HUNDREDTHS ? COLOR_GOOD : COLOR_POOR);
+}
+
+static void transformer_summary(const transformer_view_t *v) {
+  char line[32], *p = line, *end = line + sizeof line;
+  gfx_fill(0, 28, SCREEN_W, LINE_H, COLOR_BLACK);
+  if (v->state == TRANSFORMER_WAITING) { gfx_text(4, 28, "Sweeping", &font_body, COLOR_WHITE); return; }
+  if (v->state == TRANSFORMER_NOTHING) { gfx_text(4, 28, "Nothing on the output?", &font_body, COLOR_NOTICE); return; }
+  put(&p, end, "SWR 2 or under: ");
+  put_uint(&p, end, v->good, 1);
+  put(&p, end, " of ");
+  put_uint(&p, end, TRANSFORMER_BANDS, 1);
+  gfx_text(4, 28, line, &font_body, COLOR_WHITE);
+}
+
+void draw_transformer_view(const transformer_view_t *before, const transformer_view_t *now) {
+  if (before && (before->ratio != now->ratio || before->resistor != now->resistor)) before = NULL;
+  if (!before) {
+    char title[32], *p = title, *end = title + sizeof title;
+    gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+    put(&p, end, transformer_ratio_name(now->ratio));
+    put(&p, end, ", ");
+    put_ohms(&p, end, now->ratio, now->resistor);
+    gfx_text(4, 4, title, &font_body, COLOR_WHITE);
+    const unsigned n = transformer_ratio(now->ratio), ohms = transformer_resistor(now->ratio, now->resistor);
+    const float ideal = transformer_ideal_swr(n, ohms);
+    int y = RESULT_TOP + 5 * RESULT_ROW_H + 8;
+    if (ideal >= 1.005f) {  // shows as 1.01 or more (the app's rule)
+      char note[32], swr[8];
+      p = note;
+      end = note + sizeof note;
+      format_swr(swr, sizeof swr, ideal);
+      put(&p, end, "A perfect one reads ");
+      put(&p, end, swr);
+      gfx_text(4, y, note, &font_body, COLOR_NOTICE);
+      y += LINE_H;
+    }
+    // About 2 pF at 28 MHz is 2.8 kilohms: at this many ohms the leads matter as much as the resistor on 10 m.
+    if (ohms >= 1000) gfx_text(4, y, "Keep the resistor's leads short", &font_body, COLOR_NOTICE);
+    button(0, "Back", true);
+  }
+  if (!before || before->state != now->state || before->good != now->good) transformer_summary(now);
+  for (unsigned b = 0; b < TRANSFORMER_BANDS; b++)
+    if (!before || before->swr[b] != now->swr[b] || before->state != now->state) transformer_cell(now, b);
+}
+
+void draw_transformer(const ui_state_t *ui) {
+  transformer_view(ui, &scratch.transformer);
+  draw_transformer_view(NULL, &scratch.transformer);
+}
+
+void draw_transformer_update(const ui_state_t *ui, transformer_view_t *shown, bool on_lcd) {
+  transformer_view(ui, &scratch.transformer);
+  draw_transformer_view(on_lcd ? shown : NULL, &scratch.transformer);
+  *shown = scratch.transformer;
+}
+
+bool transformer_back_at(int x, int y) { return on_button(0, x, y); }
