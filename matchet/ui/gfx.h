@@ -15,6 +15,15 @@ typedef uint16_t color_t;  // RGB565, red in the top bits (firmware/lcd_map.h sw
 #define COLOR_SELECTED COLOR_RGB565(0, 90, 200)
 #define COLOR_NOTICE   COLOR_RGB565(255, 200, 0)
 #define COLOR_BUTTON   COLOR_RGB565(60, 60, 60)
+// Behind the SWR graph: dim, so the white trace and the grid stay clear on them.
+#define COLOR_ZONE_GOOD COLOR_RGB565(0, 56, 0)    // under 1.5
+#define COLOR_ZONE_OK   COLOR_RGB565(56, 48, 0)   // 1.5 to 3
+#define COLOR_ZONE_POOR COLOR_RGB565(64, 0, 0)    // over 3
+// The same zones, bright: the best SWR's color says good, OK or poor at a glance.
+#define COLOR_GOOD COLOR_RGB565(60, 220, 60)
+#define COLOR_OK   COLOR_RGB565(255, 200, 0)
+#define COLOR_POOR COLOR_RGB565(255, 80, 60)
+#define COLOR_BAND COLOR_RGB565(100, 160, 255)    // the band's edges on the charts
 
 // A 1-bit font (tools/font_from_ttf.py): `count` glyphs from character `first`, each `widths[i]` pixels
 // wide and `height` rows of `stride` bytes, the leftmost pixel in bit 7 of a row's first byte.
@@ -30,5 +39,11 @@ void gfx_text_drawn(int x, int y, int w, int h, const char *text);
 // Shared: text in a font, its top-left at x, y; returns its width. Characters the font lacks draw as '?'.
 int gfx_text(int x, int y, const char *text, const font_t *font, color_t color);
 int gfx_text_width(const char *text, const font_t *font);
+// Shared: a 1 px line, end points included, and a 1 px circle (charts). Always the same pixels for the same
+// arguments, so drawing a line again in black erases exactly it.
+void gfx_line(int x0, int y0, int x1, int y1, color_t color);
+void gfx_circle(int cx, int cy, int r, color_t color);
+// The same line's pixels, one at a time, for a caller that colors each itself (erasing onto a background).
+void gfx_line_each(int x0, int y0, int x1, int y1, void (*dot)(int x, int y));
 
 #endif

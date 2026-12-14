@@ -167,7 +167,6 @@ ifeq ($(MATCHET_UI),1)
           matchet/firmware/shim.c matchet/firmware/input.c matchet/firmware/gfx_lcd.c \
           matchet/ui/gfx.c matchet/ui/font_body.c matchet/ui/screens.c matchet/ui/controls.c matchet/ui/cal_ranges.c matchet/ui/tune.c matchet/ui/font_big.c \
           matchet/tables.c matchet/restricted.c
-  UDEFS += -DMATCHET_UI
 endif
 
 # C++ sources that can be compiled in ARM or THUMB mode depending on the global
@@ -261,6 +260,9 @@ else
 endif
 #Enable if use RTC and need auto select source LSE or LSI
 UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
+ifeq ($(MATCHET_UI),1)
+  UDEFS += -DMATCHET_UI  # here: UDEFS is set above, after the sources
+endif
 #Enable if install external 32.768kHz clock quartz on PC14 and PC15 pins on STM32 CPU and no VNA_AUTO_SELECT_RTC_SOURCE
 #UDEFS+= -DVNA_USE_LSE
 #UDEFS+= -D__VNA_Z_RENORMALIZATION__ -D__VNA_FAST_LINES__

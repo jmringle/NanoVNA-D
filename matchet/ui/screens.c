@@ -11,9 +11,12 @@
 #define TITLE_H 28
 #define LINE_H 22
 #define BUTTON_H 32
-// Buttons: 0 and 1 along the bottom, 2 the width of both, just above them.
-static const struct { int x, y, w; } buttons[3] = {
+// Buttons: 0 and 1 along the bottom, 2 the width of both just above them, or 3 and 4 there side by side;
+// 5, 6 and 7 three along the bottom (Charts).
+static const struct { int x, y, w; } buttons[8] = {
   {8, SCREEN_H - 40, 108}, {124, SCREEN_H - 40, 108}, {8, SCREEN_H - 80, 224},
+  {8, SCREEN_H - 80, 108}, {124, SCREEN_H - 80, 108},
+  {4, SCREEN_H - 40, 74}, {83, SCREEN_H - 40, 74}, {162, SCREEN_H - 40, 74},
 };
 
 static unsigned list_rows(void) { return (SCREEN_H - TITLE_H) / ROW_H; }
@@ -120,13 +123,15 @@ void draw_preset_detail(unsigned preset, unsigned focus, bool can_tune, bool can
   restricted_notice(4 + 4 * LINE_H, p->start, p->stop);
   button(0, "Back", focus == BUTTON_BACK);
   if (can_tune) button(1, "Tune", focus == BUTTON_TUNE);
-  if (can_calibrate) button(2, "Calibrate", focus == BUTTON_CALIBRATE);
+  if (can_tune) button(3, "Chart", focus == BUTTON_CHART);
+  if (can_calibrate) button(can_tune ? 4 : 2, "Calibrate", focus == BUTTON_CALIBRATE);
 }
 
 int preset_detail_button_at(int x, int y, bool can_tune, bool can_calibrate) {
   if (on_button(0, x, y)) return BUTTON_BACK;
   if (can_tune && on_button(1, x, y)) return BUTTON_TUNE;
-  if (can_calibrate && on_button(2, x, y)) return BUTTON_CALIBRATE;
+  if (can_tune && on_button(3, x, y)) return BUTTON_CHART;
+  if (can_calibrate && on_button(can_tune ? 4 : 2, x, y)) return BUTTON_CALIBRATE;
   return -1;
 }
 
@@ -266,8 +271,8 @@ void draw_dfu(void) {
 static void set_slot(tune_view_t *v, int i, int x, int y, const char *text, const font_t *font, color_t color) {
   char *q = v->slot[i].text;
   put(&q, v->slot[i].text + sizeof v->slot[i].text, text);
-  v->slot[i].x = x;
-  v->slot[i].y = y;
+  v->slot[i].x = (int16_t)x;
+  v->slot[i].y = (int16_t)y;
   v->slot[i].font = font;
   v->slot[i].color = color;
 }
@@ -282,7 +287,7 @@ void tune_view(unsigned preset, const tune_t *tune, tune_view_t *v) {
   uint32_t low, high;
   if (restricted_overlap(p->start, p->stop, &low, &high))
     set_slot(v, 1, 4, 4 + LINE_H, "Restricted band: keep it brief", &font_body, COLOR_NOTICE);
-  dip_t dip = tune_dip(tune->swr, tune->count);
+  dip_t dip = tune_dip(tune->gamma, tune->count);
   if (tune->count < 2) { set_slot(v, 3, 4, 76, "Sweeping...", &font_body, COLOR_WHITE); return; }
   if (!dip.found) { set_slot(v, 3, 4, 76, "No reading", &font_body, COLOR_NOTICE); return; }
   set_slot(v, 2, 4, 52, "Lowest SWR", &font_body, COLOR_WHITE);
@@ -308,7 +313,7 @@ void tune_view(unsigned preset, const tune_t *tune, tune_view_t *v) {
   format_mhz(q, (size_t)(end - q), tune_hz(p->start, p->stop, tune->count, c));
   q += strlen(q);
   put(&q, end, " MHz: ");
-  if (format_swr(value, sizeof value, tune->swr[c])) { put(&q, end, "SWR "); put(&q, end, value); }
+  if (format_swr(value, sizeof value, tune_swr(tune->gamma[c]))) { put(&q, end, "SWR "); put(&q, end, value); }
   else put(&q, end, "no reading");
   set_slot(v, 6, 4, 212, line, &font_body, COLOR_WHITE);
 }
@@ -336,10 +341,320 @@ void draw_tune_view(const tune_view_t *before, const tune_view_t *now) {
   }
 }
 
+// Scratch for drawing a whole Tune or Chart screen: static, as the NanoVNA's sweep thread has a small stack,
+// and shared, as RAM is short and one screen draws at a time.
+static union { tune_view_t tune; chart_view_t chart; } scratch;
+
 void draw_tune(unsigned preset, const tune_t *tune) {
-  static tune_view_t v;  // static: the NanoVNA's sweep thread has a small stack
-  tune_view(preset, tune, &v);
-  draw_tune_view(NULL, &v);
+  tune_view(preset, tune, &scratch.tune);
+  draw_tune_view(NULL, &scratch.tune);
+}
+
+void draw_tune_update(unsigned preset, const tune_t *tune, tune_view_t *shown, bool on_lcd) {
+  tune_view(preset, tune, &scratch.tune);
+  draw_tune_view(on_lcd ? shown : NULL, &scratch.tune);
+  *shown = scratch.tune;
 }
 
 bool tune_back_at(int x, int y) { return on_button(0, x, y); }
+
+// Charts.
+int chart_band_x(unsigned preset, uint32_t hz) {
+  const preset_t *p = &presets[preset < PRESET_COUNT ? preset : 0];
+  if (hz < p->low) hz = p->low;
+  if (hz > p->high) hz = p->high;
+  return CHART_LEFT + (int)(((uint64_t)(hz - p->low) * (uint64_t)(CHART_RIGHT - CHART_LEFT) + (p->high - p->low) / 2) /
+                            (p->high - p->low));
+}
+
+int chart_swr_y(float swr, unsigned top) {
+  if (swr < 1.0f) return -1;  // TUNE_NO_READING
+  if (top < 3) top = 3;
+  if (swr > (float)top) swr = (float)top;
+  return CHART_BOTTOM - (int)((swr - 1.0f) / (float)(top - 1) * (float)(CHART_BOTTOM - CHART_TOP) + 0.5f);
+}
+
+bool chart_smith_point(const float gamma[2], int *x, int *y) {
+  if (!tune_gamma_ok(gamma)) return false;
+  float re = gamma[0], im = gamma[1];
+  const float g2 = re * re + im * im;
+  if (g2 > 1.0f) {  // outside the circle (a bad calibration): on its edge, in the same direction
+    float lo = 0.0f, hi = 1.0f;  // 1 / |gamma| (under 1 here) by halving: no square root needed
+    for (int i = 0; i < 20; i++) { const float s = (lo + hi) / 2; if (s * s * g2 > 1.0f) hi = s; else lo = s; }
+    re *= lo;
+    im *= lo;
+  }
+  *x = SMITH_X + (int)(re * SMITH_R + (re < 0 ? -0.5f : 0.5f));
+  *y = SMITH_Y - (int)(im * SMITH_R + (im < 0 ? -0.5f : 0.5f));
+  return true;
+}
+
+// What's behind a pixel: the SWR graph's zones inside it, black elsewhere. Erasing the old trace paints
+// this, so the zones show through again.
+static const chart_view_t *behind_view;
+static color_t chart_behind(int x, int y) {
+  const chart_view_t *v = behind_view;
+  if (v->smith || x < CHART_LEFT || x > CHART_RIGHT || y < CHART_TOP || y > CHART_BOTTOM) return COLOR_BLACK;
+  if (y >= chart_swr_y(1.5f, v->top)) return COLOR_ZONE_GOOD;
+  if (y >= chart_swr_y(3.0f, v->top)) return COLOR_ZONE_OK;
+  return COLOR_ZONE_POOR;
+}
+
+static color_t pen;
+static bool erasing;
+static void chart_dot(int x, int y) { gfx_fill(x, y, 1, 1, erasing ? chart_behind(x, y) : pen); }
+
+// The zones, the grid and its labels, and the band's edges. Drawing them again leaves them as they were.
+static void chart_grid(const chart_view_t *v, bool zones) {
+  const color_t grid = COLOR_BUTTON, band = COLOR_BAND;
+  if (v->smith) {
+    gfx_circle(SMITH_X, SMITH_Y, SMITH_R, grid);
+    gfx_line(SMITH_X - SMITH_R, SMITH_Y, SMITH_X + SMITH_R, SMITH_Y, grid);  // resistance only
+    gfx_circle(SMITH_X + SMITH_R / 2, SMITH_Y, SMITH_R / 2, grid);           // r = 1: 50 ohm resistance
+    gfx_circle(SMITH_X, SMITH_Y, SMITH_R / 3, band);                         // SWR 2: |gamma| 1/3
+    return;
+  }
+  const int good = chart_swr_y(1.5f, v->top), ok = chart_swr_y(3.0f, v->top), w = CHART_RIGHT - CHART_LEFT + 1;
+  if (zones) {
+    gfx_fill(CHART_LEFT, good, w, CHART_BOTTOM - good + 1, COLOR_ZONE_GOOD);
+    gfx_fill(CHART_LEFT, ok, w, good - ok, COLOR_ZONE_OK);
+    gfx_fill(CHART_LEFT, CHART_TOP, w, ok - CHART_TOP, COLOR_ZONE_POOR);
+  }
+  // Two grid lines per scale, far enough apart for their labels; the top is labeled too.
+  static const struct { uint8_t top; uint8_t tenths[2]; } lines[] = {{3, {15, 20}}, {5, {20, 30}}, {10, {20, 50}}, {25, {30, 100}}};
+  for (unsigned i = 0; i < 4; i++) {
+    if (lines[i].top != v->top) continue;
+    for (int j = 0; j < 2; j++) gfx_line(CHART_LEFT, chart_swr_y(lines[i].tenths[j] / 10.0f, v->top), CHART_RIGHT,
+                                         chart_swr_y(lines[i].tenths[j] / 10.0f, v->top), grid);
+  }
+  gfx_line(CHART_LEFT, CHART_TOP, CHART_LEFT, CHART_BOTTOM, band);  // the band's edges: the graph's sides
+  gfx_line(CHART_RIGHT, CHART_TOP, CHART_RIGHT, CHART_BOTTOM, band);
+  gfx_line(CHART_LEFT, CHART_BOTTOM + 1, CHART_RIGHT, CHART_BOTTOM + 1, grid);  // the floor: SWR 1 sits on it
+}
+
+// The labels around the SWR graph: its scale on the left, the band's edges under it. Drawn with the whole
+// screen only: nothing else draws there.
+static void chart_labels(const chart_view_t *v) {
+  if (v->smith) return;
+  char text[12], *q;
+  static const struct { uint8_t top; uint8_t tenths[2]; } lines[] = {{3, {15, 20}}, {5, {20, 30}}, {10, {20, 50}}, {25, {30, 100}}};
+  for (unsigned i = 0; i < 4; i++) {
+    if (lines[i].top != v->top) continue;
+    for (int j = 0; j < 3; j++) {
+      const unsigned tenths = j < 2 ? lines[i].tenths[j] : lines[i].top * 10u;
+      q = text;
+      put_uint(&q, text + sizeof text, tenths / 10, 1);
+      if (tenths % 10) { put(&q, text + sizeof text, "."); put_uint(&q, text + sizeof text, tenths % 10, 1); }
+      int y = chart_swr_y(tenths / 10.0f, v->top) - font_body.height / 2;
+      if (y < CHART_TOP) y = CHART_TOP;  // the top's label hangs below its line
+      gfx_text(CHART_LEFT - 4 - gfx_text_width(text, &font_body), y, text, &font_body, COLOR_WHITE);
+    }
+  }
+  const preset_t *p = &presets[v->preset < PRESET_COUNT ? v->preset : 0];
+  // The band's edges under the graph's corners.
+  char high[12];
+  format_mhz(text, sizeof text, p->low);
+  format_mhz(high, sizeof high, p->high);
+  gfx_text(CHART_LEFT, CHART_BOTTOM + 4, text, &font_body, COLOR_BAND);
+  gfx_text(CHART_RIGHT + 1 - gfx_text_width(high, &font_body), CHART_BOTTOM + 4, high, &font_body, COLOR_BAND);
+}
+
+// The trace, 2 px thick (the point and the one above it), and the cursor's 5 x 5 square on it, in `color`
+// and COLOR_NOTICE or, erasing, in what's behind them.
+static void chart_trace(const chart_view_t *v, bool erase, color_t color) {
+  behind_view = v;
+  erasing = erase;
+  pen = color;
+  for (unsigned i = 0; i < v->count; i++) {
+    if (v->y[i] == CHART_NONE) continue;
+    if (i + 1 < v->count && v->y[i + 1] != CHART_NONE) {
+      gfx_line_each(v->x[i], v->y[i], v->x[i + 1], v->y[i + 1], chart_dot);
+      gfx_line_each(v->x[i], v->y[i] - 1, v->x[i + 1], v->y[i + 1] - 1, chart_dot);
+    } else if (i == 0 || v->y[i - 1] == CHART_NONE) {  // on its own
+      chart_dot(v->x[i], v->y[i]);
+      chart_dot(v->x[i], v->y[i] - 1);
+    }
+  }
+  if (v->cursor < v->count && v->y[v->cursor] != CHART_NONE) {
+    pen = COLOR_NOTICE;
+    for (int dy = -2; dy <= 2; dy++)
+      for (int dx = -2; dx <= 2; dx++) chart_dot(v->x[v->cursor] + dx, v->y[v->cursor] + dy);
+  }
+}
+
+static bool same_trace(const chart_view_t *a, const chart_view_t *b) {
+  return a->count == b->count && a->cursor == b->cursor && a->smith == b->smith && a->top == b->top &&
+         memcmp(a->x, b->x, a->count) == 0 && memcmp(a->y, b->y, a->count) == 0;
+}
+
+// "7.157 MHz": to the kHz, plenty for a glance.
+static void put_khz(char **q, char *end, uint32_t hz) {
+  format_mhz(*q, (size_t)(end - *q), (hz + 500) / 1000 * 1000);
+  *q += strlen(*q);
+  put(q, end, " MHz");
+}
+
+static void chart_slot(tune_slot_t *s, int x, int y, const char *text, const font_t *font, color_t color) {
+  char *q = s->text;
+  put(&q, s->text + sizeof s->text, text);
+  s->x = (int16_t)x;
+  s->y = (int16_t)y;
+  s->font = font;
+  s->color = color;
+}
+
+// The SWR graph is the band: points in the margins go, except the last one before the band and the first
+// after it, which move to the band's edge, at the SWR the line between them and the band's point crosses it.
+static void chart_crop_to_band(chart_view_t *v, const preset_t *p) {
+  uint8_t y[TUNE_POINTS];
+  memcpy(y, v->y, v->count);
+  for (unsigned i = 0; i < v->count; i++) {
+    const uint32_t hz = tune_hz(p->start, p->stop, v->count, i);
+    if (hz >= p->low && hz <= p->high) continue;
+    v->y[i] = CHART_NONE;
+    const int next = hz < p->low ? (int)i + 1 : (int)i - 1;  // its neighbor toward the band
+    if (next < 0 || next >= (int)v->count || y[i] == CHART_NONE || y[next] == CHART_NONE) continue;
+    const uint32_t nhz = tune_hz(p->start, p->stop, v->count, (unsigned)next);
+    if (nhz < p->low || nhz > p->high) continue;  // not next to the band
+    const uint32_t edge = hz < p->low ? p->low : p->high;
+    const float f = (float)(hz < p->low ? edge - hz : hz - edge) / (float)(hz < p->low ? nhz - hz : hz - nhz);
+    v->y[i] = (uint8_t)((float)y[i] + f * ((float)y[next] - (float)y[i]) + 0.5f);
+    v->x[i] = (uint8_t)(hz < p->low ? CHART_LEFT : CHART_RIGHT);
+  }
+}
+
+// Slots: 0 the preset, 1 "Restricted band" beside it, 2 "Best SWR at ...", 3 its value big under it (wide
+// values don't fit beside "at 1240.001 MHz"), 4-5 beside the value which way to trim and about how much,
+// 6 the cursor's frequency and SWR under the graph.
+void chart_view(const ui_state_t *ui, chart_view_t *v) {
+  const unsigned preset = ui->selected < PRESET_COUNT ? ui->selected : 0;
+  const preset_t *p = &presets[preset];
+  const tune_t *t = &ui->tune;
+  char line[32], value[8], *q, *end = line + sizeof line;
+  for (int i = 0; i < CHART_SLOTS; i++) chart_slot(&v->slot[i], 0, 0, "", &font_body, COLOR_WHITE);
+  v->preset = (uint8_t)preset;
+  v->smith = ui->smith;
+  v->focus = (uint8_t)ui->focus;
+  v->antenna = preset < ANTENNA_PRESETS && ui->antenna[preset] < ANTENNA_TYPES ? ui->antenna[preset] : ANTENNA_DIPOLE;
+  v->count = (uint8_t)(t->count < 2 ? 0 : t->count);
+  v->top = (uint8_t)(t->top ? t->top : 5);
+  chart_slot(&v->slot[0], 4, 4, p->name, &font_body, COLOR_WHITE);
+  uint32_t low, high;
+  if (restricted_overlap(p->start, p->stop, &low, &high))
+    chart_slot(&v->slot[1], SCREEN_W - 4 - gfx_text_width("Restricted band", &font_body), 4, "Restricted band",
+               &font_body, COLOR_NOTICE);
+  bool any = false;
+  for (unsigned i = 0; i < v->count; i++) {
+    const uint32_t hz = tune_hz(p->start, p->stop, v->count, i);
+    int x = chart_band_x(preset, hz), y = chart_swr_y(tune_swr(t->gamma[i]), v->top);
+    if (ui->smith && !chart_smith_point(t->gamma[i], &x, &y)) y = -1;
+    v->x[i] = (uint8_t)x;
+    v->y[i] = y < 0 ? CHART_NONE : (uint8_t)y;
+    any |= y >= 0;
+  }
+  v->cursor = CHART_NONE;  // only in the band: the controls keep it there
+  if (t->cursor < v->count) {
+    const uint32_t hz = tune_hz(p->start, p->stop, v->count, t->cursor);
+    if (hz >= p->low && hz <= p->high) v->cursor = (uint8_t)t->cursor;
+  }
+  if (!ui->smith) chart_crop_to_band(v, p);
+  if (v->count == 0) { chart_slot(&v->slot[3], 4, 48, "Sweeping...", &font_body, COLOR_WHITE); return; }
+  dip_t dip = tune_dip(t->gamma, v->count);
+  if (!any || !dip.found) { chart_slot(&v->slot[3], 4, 48, "No reading", &font_body, COLOR_NOTICE); return; }
+  // The headline: where the best SWR is, then its value big.
+  format_swr(value, sizeof value, dip.swr);
+  q = line;
+  put(&q, end, "Best SWR");
+  if (dip.swr < 9.995f) {
+    put(&q, end, " at ");
+    put_khz(&q, end, tune_hz(p->start, p->stop, v->count, dip.index));
+  }
+  chart_slot(&v->slot[2], 4, 26, line, &font_body, COLOR_WHITE);
+  chart_slot(&v->slot[3], 4, 50, value, &font_big, dip.swr < 1.5f ? COLOR_GOOD : dip.swr <= 3.0f ? COLOR_OK : COLOR_POOR);
+  const int x = 4 + gfx_text_width(value, &font_big) + 10;  // beside the value
+  if (dip.swr >= 9.995f) {  // off the scale everywhere: no dip to trim to
+    chart_slot(&v->slot[4], x, 52, "Check the", &font_body, COLOR_NOTICE);
+    chart_slot(&v->slot[5], x, 74, "antenna", &font_body, COLOR_NOTICE);
+  } else {
+    const uint32_t hz = tune_hz(p->start, p->stop, v->count, dip.index);
+    const dip_side_t side = tune_side(hz, p->low, p->high);
+    const bool past = side != DIP_IN && (dip.index == 0 || dip.index + 1 == v->count);  // the dip is further out
+    static const char *const ways[] = {"Shorten about", "In the band", "Lengthen about"};
+    chart_slot(&v->slot[4], x, 52, past ? (side == DIP_BELOW ? "Shorten" : "Lengthen") : ways[side], &font_body,
+               side == DIP_IN ? COLOR_GOOD : COLOR_NOTICE);
+    if (past) {
+      chart_slot(&v->slot[5], x, 74, "past the sweep", &font_body, COLOR_NOTICE);
+    } else if (side != DIP_IN && v->antenna == ANTENNA_OTHER) {  // loaded or coiled: only the percent
+      const unsigned tenths = tune_trim_tenths(hz, p->low, p->high);
+      q = line;
+      put_uint(&q, end, tenths / 10, 1);
+      put(&q, end, ".");
+      put_uint(&q, end, tenths % 10, 1);
+      put(&q, end, "%");
+      chart_slot(&v->slot[5], x, 74, line, &font_body, COLOR_NOTICE);
+    } else if (side != DIP_IN) {  // a dipole's each leg, a vertical, twice for an end-fed half-wave
+      const unsigned inches = tune_trim_inch_tenths(hz, p->low, p->high) * (v->antenna == ANTENNA_EFHW ? 2u : 1u);
+      format_length(line, sizeof line, inches);
+      q = line + strlen(line);
+      if (v->antenna == ANTENNA_DIPOLE) put(&q, end, "/leg");  // short: it sits beside values as wide as "8.00"
+      chart_slot(&v->slot[5], x, 74, line, &font_body, COLOR_NOTICE);
+    }
+  }
+  if (t->cursor < v->count) {  // the cursor, under the graph
+    q = line;
+    put_khz(&q, end, tune_hz(p->start, p->stop, v->count, t->cursor));
+    put(&q, end, ": ");
+    if (format_swr(value, sizeof value, tune_swr(t->gamma[t->cursor]))) { put(&q, end, "SWR "); put(&q, end, value); }
+    else put(&q, end, "no reading");
+    chart_slot(&v->slot[6], 4, 254, line, &font_body, COLOR_WHITE);
+  }
+}
+
+static const char *const antenna_names[ANTENNA_TYPES] = {"Dipole", "Vertical", "EFHW", "Other"};
+
+static void chart_buttons(const chart_view_t *v) {
+  button(5, "Back", v->focus == CHART_FOCUS_BACK);
+  button(6, v->smith ? "SWR" : "Smith", v->focus == CHART_FOCUS_SWITCH);
+  button(7, antenna_names[v->antenna < ANTENNA_TYPES ? v->antenna : 0], v->focus == CHART_FOCUS_TYPE);
+}
+
+void draw_chart_view(const chart_view_t *before, const chart_view_t *now) {
+  // Another chart or scale: start over (a press did it, or the reading changed a lot).
+  if (before && (before->smith != now->smith || before->top != now->top)) before = NULL;
+  if (!before) {
+    gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+    chart_labels(now);
+  }
+  for (int i = 0; i < CHART_SLOTS; i++) {
+    const tune_slot_t *n = &now->slot[i];
+    if (before) {
+      const tune_slot_t *b = &before->slot[i];
+      if (strcmp(b->text, n->text) == 0 && b->x == n->x && b->y == n->y && b->color == n->color && b->font == n->font) continue;
+      if (b->text[0]) gfx_fill(b->x, b->y, gfx_text_width(b->text, b->font), b->font->height, COLOR_BLACK);
+    }
+    if (n->text[0]) gfx_text(n->x, n->y, n->text, n->font, n->color);
+  }
+  if (!before || before->focus != now->focus || before->antenna != now->antenna) chart_buttons(now);
+  if (before && same_trace(before, now)) return;
+  if (before) chart_trace(before, true, COLOR_BLACK);
+  chart_grid(now, !before);
+  chart_trace(now, false, COLOR_WHITE);
+}
+
+void draw_chart(const ui_state_t *ui) {
+  chart_view(ui, &scratch.chart);
+  draw_chart_view(NULL, &scratch.chart);
+}
+
+void draw_chart_update(const ui_state_t *ui, chart_view_t *shown, bool on_lcd) {
+  chart_view(ui, &scratch.chart);
+  draw_chart_view(on_lcd ? shown : NULL, &scratch.chart);
+  *shown = scratch.chart;
+}
+
+int chart_button_at(int x, int y) {
+  if (on_button(5, x, y)) return CHART_FOCUS_BACK;
+  if (on_button(6, x, y)) return CHART_FOCUS_SWITCH;
+  if (on_button(7, x, y)) return CHART_FOCUS_TYPE;
+  return -1;
+}

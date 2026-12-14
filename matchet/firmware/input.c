@@ -55,10 +55,11 @@ static ui_state_t state;
 static bool redraw = true;
 // Tune Mode redraws only the lines that changed (a whole-screen redraw after each sweep flashes): what's
 // on the LCD, while it's Tune Mode's and nothing has drawn over it.
-static tune_view_t tune_shown, tune_next;
-static bool tune_on_lcd;
+// Charts do the same with the trace. One screen at a time, so they share the memory.
+static union { tune_view_t tune; chart_view_t chart; } shown;
+static bool view_on_lcd;  // shown.<screen> is what's on the LCD
 
-static void redraw_all(void) { redraw = true; tune_on_lcd = false; }
+static void redraw_all(void) { redraw = true; view_on_lcd = false; }
 void matchet_request_redraw(void) { redraw_all(); }
 
 static uint16_t btn_check(void)
@@ -372,25 +373,14 @@ static void tune_sweep(uint32_t start, uint32_t stop) {
 
 static const nanovna_ops_t ops = {.tune = tune_sweep};  // calibration: not yet (measure, save, cancel)
 
-// A sweep finished (main.c asks for REDRAW_PLOT): in Tune Mode, its SWR per point from S11 (measured[0],
-// already calibrated). |gamma| of 1 or more (nothing attached, or a bad calibration) is off the scale.
+// A sweep finished (main.c asks for REDRAW_PLOT): in Tune Mode or Charts, its S11 per point (measured[0], already
+// calibrated) goes to the controls, which work out SWR and impedance (ui/tune.c, tested on the PC).
 void matchet_sweep_done(void) {
-  static float swr[TUNE_POINTS];
-  if (state.screen != SCREEN_TUNE) return;
+  if (state.screen != SCREEN_TUNE && state.screen != SCREEN_CHART) return;
   if (skip_next_sweep) { skip_next_sweep = false; return; }
   const preset_t *p = &presets[state.selected < PRESET_COUNT ? state.selected : 0];
   if (frequency0 != p->start || frequency1 != p->stop) return;  // another range (the computer's scan)
-  const unsigned n = sweep_points < TUNE_POINTS ? sweep_points : TUNE_POINTS;
-  for (unsigned i = 0; i < n; i++) {
-    const float re = measured[0][i][0], im = measured[0][i][1], g2 = re * re + im * im;
-    if (g2 < 1.0f) {
-      const float g = vna_sqrtf(g2);
-      swr[i] = (1.0f + g) / (1.0f - g);
-    } else {
-      swr[i] = g2 == g2 ? __builtin_inff() : g2;  // g2 == g2: false for NaN, which stays NaN (no reading)
-    }
-  }
-  controls_sweep(&state, swr, n);
+  controls_sweep(&state, (const float (*)[2])measured[0], sweep_points);
   redraw = true;
 }
 
@@ -411,13 +401,17 @@ void ui_init(void) {
 void draw_all(void) {
   if (!redraw) return;
   redraw = false;
-  if (state.screen != SCREEN_TUNE) {
-    tune_on_lcd = false;
+  static screen_t shown_screen;
+  if (state.screen != shown_screen) view_on_lcd = false;  // another screen: draw it whole
+  shown_screen = state.screen;
+  if (state.screen == SCREEN_TUNE) {
+    draw_tune_update(state.selected, &state.tune, &shown.tune, view_on_lcd);
+  } else if (state.screen == SCREEN_CHART) {
+    draw_chart_update(&state, &shown.chart, view_on_lcd);
+  } else {
     controls_draw(&state);
+    view_on_lcd = false;
     return;
   }
-  tune_view(state.selected, &state.tune, &tune_next);
-  draw_tune_view(tune_on_lcd ? &tune_shown : NULL, &tune_next);
-  tune_shown = tune_next;
-  tune_on_lcd = true;
+  view_on_lcd = true;
 }

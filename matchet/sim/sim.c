@@ -16,6 +16,11 @@ void sim_clear(void) {
   too_many = false;
 }
 
+void sim_clear_texts(void) {
+  text_count = 0;
+  too_many = false;
+}
+
 color_t sim_pixel(int x, int y) {
   return (x >= 0 && x < SCREEN_W && y >= 0 && y < SCREEN_H) ? screen[y][x] : COLOR_BLACK;
 }

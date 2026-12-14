@@ -52,6 +52,17 @@ static ui_state_t tuning(const char *preset) {
   return ui;
 }
 
+// The NanoVNA sends S11 (gamma); the tests write SWR, easier to read, and turn it into gamma on the real
+// axis: (s - 1) / (s + 1). Infinite SWR is gamma 1 (nothing attached); not a number stays not a number.
+static const float (*as_gamma(const float *swr, unsigned n))[2] {
+  static float g[101][2];
+  for (unsigned i = 0; i < n && i < 101; i++) {
+    g[i][0] = isinf(swr[i]) ? 1.0f : (swr[i] - 1.0f) / (swr[i] + 1.0f);
+    g[i][1] = swr[i] == swr[i] ? 0.0f : NAN;
+  }
+  return (const float (*)[2])g;
+}
+
 // 101 points, lowest (1.2) at `dip`, rising by 0.05 a point away from it.
 static void v_shape(float *swr, unsigned dip) {
   for (unsigned i = 0; i < 101; i++) swr[i] = 1.2f + 0.05f * (float)(i > dip ? i - dip : dip - i);
@@ -69,21 +80,41 @@ static void the_arithmetic(void) {
 
   float swr[101];
   v_shape(swr, 37);
-  dip_t d = tune_dip(swr, 101);
+  dip_t d = tune_dip(as_gamma(swr, 101), 101);
   CHECK(d.found && d.index == 37 && fabsf(d.swr - 1.2f) < 1e-6f, "the lowest point: %u", d.index);
   swr[37] = NAN;
-  d = tune_dip(swr, 101);
+  d = tune_dip(as_gamma(swr, 101), 101);
   CHECK(d.found && (d.index == 36 || d.index == 38), "a point that isn't a number is skipped");
   for (unsigned i = 0; i < 101; i++) swr[i] = NAN;
-  CHECK(!tune_dip(swr, 101).found, "no reading at all");
+  CHECK(!tune_dip(as_gamma(swr, 101), 101).found, "no reading at all");
   for (unsigned i = 0; i < 101; i++) swr[i] = INFINITY;
-  d = tune_dip(swr, 101);
-  CHECK(d.found && isinf(d.swr), "all off the scale: found, infinite");
+  d = tune_dip(as_gamma(swr, 101), 101);
+  CHECK(d.found && d.swr == TUNE_OFF_SCALE, "all off the scale: found, off the scale");
+
+  // SWR from gamma, worked by hand: SWR = (1 + |g|) / (1 - |g|).
+  struct { float re, im, swr; } g[] = {
+    {0, 0, 1},
+    {1.0f / 3, 0, 2},
+    {-1.0f / 3, 0, 2},
+    {0, 0.5f, 3},
+    {0, -0.5f, 3},
+    {1, 0, TUNE_OFF_SCALE},           // nothing attached
+    {0.8f, 0.8f, TUNE_OFF_SCALE},     // |gamma| over 1: a bad calibration
+    {NAN, 0, TUNE_NO_READING},        // bad readings from the NanoVNA
+    {0, INFINITY, TUNE_NO_READING},
+    {-INFINITY, 0, TUNE_NO_READING},
+  };
+  for (unsigned i = 0; i < sizeof g / sizeof g[0]; i++) {
+    const float gamma[2] = {g[i].re, g[i].im};
+    float s = tune_swr(gamma);
+    bool swr_ok = g[i].swr < 1 || g[i].swr == TUNE_OFF_SCALE ? s == g[i].swr : fabsf(s - g[i].swr) < 1e-4f;
+    CHECK(swr_ok, "gamma %g%+gj: SWR %g, want %g", (double)g[i].re, (double)g[i].im, (double)s, (double)g[i].swr);
+  }
 
   struct { float swr; const char *want; bool ok; } f[] = {
     {1.0f, "1.00", true}, {1.346f, "1.35", true}, {9.99f, "9.99", true},
-    {9.996f, ">10", true}, {25.0f, ">10", true}, {INFINITY, ">10", true},
-    {NAN, "", false}, {0.5f, "", false}, {-3.0f, "", false},
+    {9.996f, ">10", true}, {25.0f, ">10", true}, {TUNE_OFF_SCALE, ">10", true},
+    {TUNE_NO_READING, "", false}, {0.5f, "", false}, {-3.0f, "", false},
   };
   for (unsigned i = 0; i < sizeof f / sizeof f[0]; i++) {
     char out[8];
@@ -111,7 +142,7 @@ static void the_dip_is_big_with_which_way_to_trim(void) {
   for (unsigned c = 0; c < 3; c++) {
     ui_state_t ui = tuning("40m");
     v_shape(swr, cases[c].dip);
-    controls_sweep(&ui, swr, 101);
+    controls_sweep(&ui, as_gamma(swr, 101), 101);
     const sim_text_t *big = shown(&ui, "1.20");
     CHECK(big && big->h == font_big.height, "dip %u: 1.20 in the big font", cases[c].dip);
     CHECK(shown(&ui, cases[c].at) != NULL, "dip %u: %s", cases[c].dip, cases[c].at);
@@ -125,7 +156,7 @@ static void the_cursor_starts_mid_band_and_moves_a_point_at_a_time(void) {
   float swr[101];
   ui_state_t ui = tuning("40m");
   v_shape(swr, 0);  // point 50: 1.2 + 50 * 0.05 = 3.7
-  controls_sweep(&ui, swr, 101);
+  controls_sweep(&ui, as_gamma(swr, 101), 101);
   CHECK(shown(&ui, "7.15 MHz: SWR 3.70") != NULL, "the band's middle, 7.15 MHz");
   controls_event(&ui, jog(UI_RIGHT));
   CHECK(shown(&ui, "7.15729 MHz: SWR 3.75") != NULL, "one point up: 7.15729 MHz");
@@ -140,10 +171,10 @@ static void bad_readings_never_show_a_wrong_number(void) {
   float swr[101];
   ui_state_t ui = tuning("40m");
   for (unsigned i = 0; i < 101; i++) swr[i] = NAN;
-  controls_sweep(&ui, swr, 101);
+  controls_sweep(&ui, as_gamma(swr, 101), 101);
   CHECK(shown(&ui, "No reading") != NULL, "nothing readable: says so");
   for (unsigned i = 0; i < 101; i++) swr[i] = INFINITY;  // nothing attached: |gamma| 1
-  controls_sweep(&ui, swr, 101);
+  controls_sweep(&ui, as_gamma(swr, 101), 101);
   const sim_text_t *big = shown(&ui, ">10");
   CHECK(big && big->h == font_big.height, "off the scale: >10, big");
   CHECK(shown(&ui, "SWR above 10") != NULL, "and in words");
@@ -151,9 +182,9 @@ static void bad_readings_never_show_a_wrong_number(void) {
         "no dip to trim to: no frequency, no advice");
   CHECK(shown(&ui, "Is the antenna attached?") != NULL, "a hint instead");
   v_shape(swr, 50);
-  controls_sweep(&ui, swr, 101);
+  controls_sweep(&ui, as_gamma(swr, 101), 101);
   controls_sweep(&ui, NULL, 0);  // a sweep that didn't finish
-  controls_sweep(&ui, swr, 1);
+  controls_sweep(&ui, as_gamma(swr, 1), 1);
   CHECK(shown(&ui, "1.20") != NULL && shown(&ui, "In the band") != NULL, "the last good sweep stays");
 }
 
@@ -172,7 +203,7 @@ static void press_or_back_leaves_and_other_sweeps_are_ignored(void) {
   CHECK(ui.screen == SCREEN_PRESET_DETAIL, "press leaves");
   float swr[101];
   v_shape(swr, 50);
-  controls_sweep(&ui, swr, 101);
+  controls_sweep(&ui, as_gamma(swr, 101), 101);
   CHECK(ui.screen == SCREEN_PRESET_DETAIL && ui.tune.count == 0, "a sweep outside Tune Mode changes nothing");
   ui = tuning("40m");
   const sim_text_t *back = shown(&ui, "Back");
@@ -207,12 +238,12 @@ static void updates_redraw_only_what_changed(void) {
   float swr[101];
   // Sweeping -> a dip; cursor moves; no reading (lines go away); off the scale; back to a dip.
   for (int step = 0; step < 6; step++) {
-    if (step == 0) { v_shape(swr, 50); controls_sweep(&ui, swr, 101); }
+    if (step == 0) { v_shape(swr, 50); controls_sweep(&ui, as_gamma(swr, 101), 101); }
     if (step == 1) controls_event(&ui, jog(UI_RIGHT));
-    if (step == 2) { v_shape(swr, 10); controls_sweep(&ui, swr, 101); }
-    if (step == 3) { for (int i = 0; i < 101; i++) swr[i] = NAN; controls_sweep(&ui, swr, 101); }
-    if (step == 4) { for (int i = 0; i < 101; i++) swr[i] = INFINITY; controls_sweep(&ui, swr, 101); }
-    if (step == 5) { v_shape(swr, 90); controls_sweep(&ui, swr, 101); }
+    if (step == 2) { v_shape(swr, 10); controls_sweep(&ui, as_gamma(swr, 101), 101); }
+    if (step == 3) { for (int i = 0; i < 101; i++) swr[i] = NAN; controls_sweep(&ui, as_gamma(swr, 101), 101); }
+    if (step == 4) { for (int i = 0; i < 101; i++) swr[i] = INFINITY; controls_sweep(&ui, as_gamma(swr, 101), 101); }
+    if (step == 5) { v_shape(swr, 90); controls_sweep(&ui, as_gamma(swr, 101), 101); }
     tune_view(ui.selected, &ui.tune, &now);
     draw_tune_view(&before, &now);
     keep_pixels();
@@ -231,6 +262,23 @@ static void updates_redraw_only_what_changed(void) {
   CHECK(changed > 0 && changed < SCREEN_W * font_body.height, "a cursor move redraws one line, not the screen: %u", changed);
 }
 
+static void the_update_call_matches_a_full_redraw(void) {
+  static tune_view_t on_lcd;
+  float swr[101];
+  ui_state_t ui = tuning("2m");
+  v_shape(swr, 50);
+  controls_sweep(&ui, as_gamma(swr, 101), 101);
+  sim_clear();
+  draw_tune_update(ui.selected, &ui.tune, &on_lcd, false);
+  v_shape(swr, 20);
+  controls_sweep(&ui, as_gamma(swr, 101), 101);
+  draw_tune_update(ui.selected, &ui.tune, &on_lcd, true);
+  keep_pixels();
+  sim_clear();
+  draw_tune(ui.selected, &ui.tune);
+  CHECK(pixels_changed() == 0, "draw_tune_update ends as draw_tune (%u pixels differ)", pixels_changed());
+}
+
 int main(void) {
   the_arithmetic();
   tune_opens_from_a_preset_and_sweeps_its_range();
@@ -240,6 +288,7 @@ int main(void) {
   a_restricted_band_gets_one_line();
   press_or_back_leaves_and_other_sweeps_are_ignored();
   updates_redraw_only_what_changed();
+  the_update_call_matches_a_full_redraw();
   printf("%s\n", failures ? "FAILED" : "ok: tune tests");
   return failures ? 1 : 0;
 }
