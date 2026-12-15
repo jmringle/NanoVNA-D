@@ -56,7 +56,7 @@ static void loss_sweep(void) {
   for (unsigned i = 0; i < N; i++) {
     double db, unused;
     between(loss_pts, sizeof loss_pts / sizeof loss_pts[0], mhz(i), &db, &unused);
-    const double size = pow(10, -db / 20), turn = -2 * M_PI * i / 50;
+    const double size = pow(10, -db / 20), turn = -2 * 3.14159265358979 * i / 50;  // no M_PI: strict C11 (glibc) leaves it out
     s21[i][0] = (float)(size * cos(turn));
     s21[i][1] = (float)(size * sin(turn));
   }
