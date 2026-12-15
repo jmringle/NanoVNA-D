@@ -29,10 +29,13 @@ static cal_verdict_t fake_measure(standard_t s, uint32_t a, uint32_t b) {
 }
 static bool fake_save(unsigned slot, uint32_t a, uint32_t b) { (void)slot; (void)a; (void)b; return true; }
 static void fake_cancel(void) {}
+static bool fake_slot(unsigned slot, uint32_t *start, uint32_t *stop) { *start = 1800000; *stop = 30000000; return slot % 2 == 0; }
+static int fake_slot_in_use(void) { return -1; }  // so the step screen's warning shows, then goes
 static void fake_touch_cal(void) {}
 static void fake_dfu(void) {}
 static const nanovna_ops_t ops = {.tune = fake_sweep, .stop = fake_stop, .measure = fake_measure, .save = fake_save,
-                                  .cancel = fake_cancel, .touch_cal = fake_touch_cal, .dfu = fake_dfu};
+                                  .cancel = fake_cancel, .touch_cal = fake_touch_cal, .dfu = fake_dfu,
+                                  .slot = fake_slot, .slot_in_use = fake_slot_in_use};
 
 static color_t kept[SCREEN_H][SCREEN_W];
 // A cursor step's flash, in pixels that go away and come back: before this fix, erasing and redrawing the
@@ -115,6 +118,10 @@ static void band_and_calibration(void) {
   repeat(&ui, UI_RIGHT, 2, "step's buttons");
   repeat(&ui, UI_LEFT, 2, "step's buttons back");
   repeat(&ui, UI_PRESS, 3, "measuring: reads like, then the next step");
+  for (int i = 0; i < 12 && ui.standard != STANDARD_THRU; i++) repeat(&ui, UI_PRESS, 1, "on to THRU");
+  if (ui.standard != STANDARD_THRU) { failures++; printf("FAIL: the walk didn't reach THRU\n"); }
+  repeat(&ui, UI_RIGHT, 3, "THRU's buttons");
+  repeat(&ui, UI_LEFT, 3, "THRU's buttons back");
 }
 
 static void setups(void) {

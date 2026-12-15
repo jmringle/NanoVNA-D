@@ -4,6 +4,7 @@
 #include "ui.h"
 #include "screens.h"
 #include "cal_ranges.h"
+#include "cal_check.h"
 #include "tune.h"
 #include "check.h"
 #include "transformer.h"
@@ -468,28 +469,44 @@ static void cancel_wizard(ui_state_t *ui) {
   show_detail(ui);
 }
 
-static void measure_step(ui_state_t *ui) {
+// The last step measured or skipped: saved to the range's slot, or the one before put back if that fails.
+static void save_calibration(ui_state_t *ui) {
   cal_range_t r = cal_range(ui->range, ui->selected);
-  ui->measured = true;  // even a measurement not taken has swept with the calibration being collected
-  ui->verdict = ui->ops->measure(ui->standard, r.start, r.stop);
-  if (ui->verdict != MEASURED) return;
-  if (ui->standard != STANDARD_LOAD) { ui->standard++; return; }
   ui->saved = ui->ops->save(ui->range, r.start, r.stop);
   if (!ui->saved) ui->ops->cancel();
   ui->screen = SCREEN_CAL_DONE;
   ui->focus = 0;
 }
 
+static void measure_step(ui_state_t *ui) {
+  cal_range_t r = cal_range(ui->range, ui->selected);
+  ui->measured = true;  // even a measurement not taken has swept with the calibration being collected
+  ui->verdict = ui->ops->measure(ui->standard, r.start, r.stop);
+  if (ui->verdict != MEASURED) return;
+  if (ui->standard != STANDARD_THRU) { ui->standard++; ui->focus = 0; return; }
+  save_calibration(ui);
+}
+
+// Measure and Cancel; THRU (optional) has Skip between them.
 static void on_step(ui_state_t *ui, ui_event_t e) {
-  if (e.kind == UI_LEFT || e.kind == UI_RIGHT) move(&ui->focus, e.kind, 1);
+  const bool thru = ui->standard == STANDARD_THRU;
+  if (e.kind == UI_LEFT || e.kind == UI_RIGHT) move(&ui->focus, e.kind, thru ? 2 : 1);
   if (e.kind == UI_TOUCH) {
-    int b = cal_step_button_at(e.x, e.y);
+    int b = cal_step_button_at(e.x, e.y, thru);
     if (b < 0) return;
     ui->focus = (unsigned)b;
   }
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
   if (ui->focus == 0) measure_step(ui);
+  else if (thru && ui->focus == 1) save_calibration(ui);
   else cancel_wizard(ui);
+}
+
+// What the focused range's slot holds, for the range screen (NULL when the firmware can't say).
+static const cal_slot_t *focused_slot(const ui_state_t *ui, cal_slot_t *out) {
+  if (!ui->ops || !ui->ops->slot || ui->focus >= CAL_RANGE_COUNT) return NULL;
+  out->saved = ui->ops->slot(ui->focus, &out->start, &out->stop);
+  return out;
 }
 
 static void on_done(ui_state_t *ui, ui_event_t e) {
@@ -540,8 +557,9 @@ void controls_draw(const ui_state_t *ui) {
     case SCREEN_PRESETS:       { const preset_list_t list = {.selected = ui->selected, .back = ui->list_back};
                                  draw_preset_list(&list); } break;
     case SCREEN_PRESET_DETAIL: draw_preset_detail(ui->selected, ui->focus, can_tune(ui), can_calibrate(ui)); break;
-    case SCREEN_CAL_RANGE:     draw_cal_range(ui->selected, ui->focus); break;
-    case SCREEN_CAL_STEP:      draw_cal_step(ui->range, ui->selected, ui->standard, ui->verdict, ui->focus); break;
+    case SCREEN_CAL_RANGE:     { cal_slot_t slot; draw_cal_range(ui->selected, ui->focus, focused_slot(ui, &slot)); } break;
+    case SCREEN_CAL_STEP:      draw_cal_step(ui->range, ui->selected, ui->standard, ui->verdict, ui->focus,
+                                             !ui->measured && ui->ops->slot_in_use && ui->ops->slot_in_use() < 0); break;
     case SCREEN_CAL_DONE:      draw_cal_done(ui->range, ui->selected, ui->saved); break;
     case SCREEN_TUNE:          draw_tune(ui->selected, &ui->tune); break;
     case SCREEN_CHART:         draw_chart(ui); break;

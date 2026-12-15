@@ -272,7 +272,7 @@ static void button(int which, const char *label, bool focused) {
 
 // A button as a part (screens_keep): drawn only when its label or focus changed.
 static void part_button(unsigned part, int which, const char *label, bool focused) {
-  if (part_changed(part, sig_num(sig_text(SIG_START, label), focused))) button(which, label, focused);
+  if (part_changed(part, sig_num(sig_num(sig_text(SIG_START, label), focused), which))) button(which, label, focused);
 }
 
 static bool on_button(int which, int x, int y) {
@@ -323,7 +323,7 @@ static void range_label(char *out, size_t size, unsigned range, unsigned preset)
 
 // The calibration ranges, then Cancel; under them the focused range's frequencies and any notice.
 // Parts: 0 the title, 1 ... the rows, the last the focused range's frequencies and notice under them.
-void draw_cal_range(unsigned preset, unsigned focus) {
+void draw_cal_range(unsigned preset, unsigned focus, const cal_slot_t *slot) {
   char line[48];
   clear_screen();
   title("Calibrate");
@@ -336,10 +336,21 @@ void draw_cal_range(unsigned preset, unsigned focus) {
     gfx_text(8, y + (ROW_H - font_body.height) / 2, label, &font_body, COLOR_WHITE);
   }
   int y = TITLE_H + (CAL_RANGE_COUNT + 1) * ROW_H + 8;
-  if (!block_changed(PARTS - 1, sig_num(sig_num(SIG_START, preset), focus), y, SCREEN_H - y) || focus >= CAL_RANGE_COUNT) return;
+  uint32_t sig = sig_num(sig_num(SIG_START, preset), focus);
+  if (slot) sig = sig_num(sig_num(sig_num(sig, slot->saved), slot->start), slot->stop);
+  if (!block_changed(PARTS - 1, sig, y, SCREEN_H - y) || focus >= CAL_RANGE_COUNT) return;
   cal_range_t r = cal_range(focus, preset);
   mhz_range(line, sizeof line, r.start, r.stop);
   gfx_text(4, y, line, &font_body, COLOR_WHITE);
+  if (slot) {  // saving replaces what the slot holds (range r is slot r)
+    char *p = line, *end = line + sizeof line;
+    put(&p, end, "Slot ");
+    put_uint(&p, end, focus + 1, 1);
+    if (slot->saved) { put(&p, end, " now: "); mhz_range(p, (size_t)(end - p), slot->start, slot->stop); }
+    else put(&p, end, " is empty");
+    gfx_text(4, y + LINE_H, line, &font_body, COLOR_WHITE);
+    y += LINE_H;
+  }
   restricted_notice(y + LINE_H + 4, r.start, r.stop);
 }
 
@@ -355,12 +366,14 @@ static void arrow_up(int x, int top) {
   gfx_fill(x - 3, top + 12, 7, 24, COLOR_WHITE);
 }
 
-static const char *const standard_names[] = {"OPEN", "SHORT", "LOAD"};
+static const char *const standard_names[] = {"OPEN", "SHORT", "LOAD", "THRU"};
 
 // One step: which part goes on PORT 1, and what the last try read like if it wasn't taken.
-void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_verdict_t verdict, unsigned focus) {
+void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_verdict_t verdict, unsigned focus,
+                   bool unsaved) {
   char line[48], *p = line, *end = line + sizeof line;
-  const unsigned s = standard <= STANDARD_LOAD ? standard : STANDARD_OPEN;
+  const unsigned s = standard <= STANDARD_THRU ? standard : STANDARD_OPEN;
+  const bool thru = s == STANDARD_THRU;
   // Parts: 1 the range and "Step 1 of 3" (that line straddles the title's), 5 the arrow to the port (the
   // same every step), 6 which part to attach, 2 what the last try read like, 3 and 4 the buttons.
   clear_screen();
@@ -370,20 +383,21 @@ void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_ver
     p = line;
     put(&p, end, "Step ");
     put_uint(&p, end, s + 1, 1);
-    put(&p, end, " of 3");
+    put(&p, end, " of 4");
+    if (thru) put(&p, end, ", optional");
     gfx_text(4, 4 + LINE_H, line, &font_body, COLOR_WHITE);
   }
-  if (part_changed(5, SIG_START)) {
+  if (block_changed(5, sig_num(SIG_START, thru), 58, 98 + LINE_H - 58)) {
     arrow_up(SCREEN_W / 2, 58);
-    const char *port = "PORT 1 (CH0)";
+    const char *port = thru ? "PORT 1 to PORT 2" : "PORT 1 (CH0)";
     gfx_text((SCREEN_W - gfx_text_width(port, &font_body)) / 2, 98, port, &font_body, COLOR_WHITE);
   }
   if (block_changed(6, sig_num(SIG_START, s), 140, 2 * LINE_H)) {
     p = line;
-    put(&p, end, "Attach the ");
-    put(&p, end, standard_names[s]);
+    put(&p, end, thru ? "A short cable between" : "Attach the ");
+    if (!thru) put(&p, end, standard_names[s]);
     gfx_text(4, 140, line, &font_body, COLOR_WHITE);
-    gfx_text(4, 140 + LINE_H, "then press Measure", &font_body, COLOR_WHITE);
+    gfx_text(4, 140 + LINE_H, thru ? "them: for port 2 tests" : "then press Measure", &font_body, COLOR_WHITE);
   }
   const char *first = NULL, *second = "Check the part, try again";
   switch (verdict) {
@@ -391,17 +405,32 @@ void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_ver
     case READS_LIKE_SHORT: first = "That reads like a SHORT"; break;
     case READS_LIKE_LOAD:  first = "That reads like a LOAD"; break;
     case MEASURE_FAILED:   first = "Measuring didn't finish"; second = "Press Measure to try again"; break;
-    case MEASURED:         break;
+    case NOTHING_ARRIVES:  first = "Nothing arrives at PORT 2"; second = "Check the cable, try again"; break;
+    case MEASURED:
+      if (unsaved) { first = "The calibration in use"; second = "isn't saved: Cancel can't keep it"; }
+      break;
   }
-  if (block_changed(2, sig_num(SIG_START, verdict), 196, 2 * LINE_H) && first) {
+  if (block_changed(2, sig_num(sig_num(SIG_START, verdict), unsaved), 196, 2 * LINE_H) && first) {
     gfx_text(4, 196, first, &font_body, COLOR_NOTICE);
     gfx_text(4, 196 + LINE_H, second, &font_body, COLOR_NOTICE);
   }
-  part_button(3, 0, "Measure", focus == 0);
-  part_button(4, 1, "Cancel", focus == 1);
+  block_changed(8, sig_num(SIG_START, thru), buttons[0].y, BUTTON_H);  // two buttons or three: the row cleared
+  if (thru) {  // three along the bottom (parts 3, 4 and 7)
+    part_button(3, 5, "Measure", focus == 0);
+    part_button(4, 6, "Skip", focus == 1);
+    part_button(7, 7, "Cancel", focus == 2);
+  } else {
+    part_button(3, 0, "Measure", focus == 0);
+    part_button(4, 1, "Cancel", focus == 1);
+  }
 }
 
-int cal_step_button_at(int x, int y) { return button_at(x, y, 2); }
+int cal_step_button_at(int x, int y, bool thru) {
+  if (!thru) return button_at(x, y, 2);
+  for (int b = 0; b < 3; b++)
+    if (on_button(5 + b, x, y)) return b;
+  return -1;
+}
 
 void draw_cal_done(unsigned range, unsigned preset, bool saved) {
   char line[48], *p = line, *end = line + sizeof line;

@@ -6,6 +6,7 @@
  * What changed: events go to controls_event (ui/ui.h) in place of NanoVNA-D's menus, touches are turned to
  * Matchet's portrait screen (firmware/lcd_map.h), and the flip-display mode is left out.
  */
+#include <string.h>
 #include "ch.h"
 #include "hal.h"
 #include "../../nanovna.h"
@@ -410,7 +411,20 @@ static void init_EXT(void) {
 // finishes in the same loop as the change was of the old range, so it's skipped.
 static bool skip_next_sweep;
 
+// The calibration a sweep uses (on-device criterion 12): one made and not saved stays while it covers the
+// sweep (made over USB, or just now); otherwise the saved slot whose calibration covers it, the narrowest.
+static bool slot_info(unsigned slot, uint32_t *start, uint32_t *stop);
+static void use_best_calibration(uint32_t start, uint32_t stop) {
+  if (lastsaveid == NO_SAVE_SLOT && (cal_status & CALSTAT_APPLY) && cal_frequency0 <= start && cal_frequency1 >= stop)
+    return;
+  cal_slot_t slots[SAVEAREA_MAX];
+  for (unsigned i = 0; i < SAVEAREA_MAX; i++) slots[i].saved = slot_info(i, &slots[i].start, &slots[i].stop);
+  const int best = cal_pick_slot(start, stop, slots, SAVEAREA_MAX);
+  if (best >= 0 && (uint16_t)best != lastsaveid) load_properties((uint32_t)best);
+}
+
 static void tune_sweep(uint32_t start, uint32_t stop) {
+  use_best_calibration(start, stop);
   skip_next_sweep = true;
   set_sweep_frequency(ST_START, start);  // start first: NanoVNA-D only ever raises the stop to meet it
   set_sweep_frequency(ST_STOP, stop);
@@ -433,11 +447,72 @@ static void touch_cal_and_save(void) {
   config_save();
 }
 
+// The calibration wizard (ui/controls.c), with NanoVNA-D's own calibration code: cal_collect measures a
+// standard raw into cal_data, cal_done works out the error terms, caldata_save writes the slot (the
+// calibration area only). The checks on the raw readings are ui/cal_check.c, tested on the PC.
+#include "../ui/cal_ranges.h"
+_Static_assert(CAL_RANGE_COUNT == SAVEAREA_MAX, "one calibration range per flash slot");
+static uint16_t slot_before = NO_SAVE_SLOT;  // the slot in use when the wizard started measuring
+static bool wizard_measuring;
+
+static bool slot_info(unsigned slot, uint32_t *start, uint32_t *stop) {
+  const properties_t *p = get_properties(slot);
+  if (!p || !(p->_cal_status & CALSTAT_APPLY)) return false;  // empty, or settings saved without a calibration
+  *start = p->_cal_frequency0;
+  *stop = p->_cal_frequency1;
+  return true;
+}
+
+// -1 only when a calibration is applied that no slot holds (Cancel can't bring it back).
+static int slot_in_use(void) {
+  if (lastsaveid != NO_SAVE_SLOT) return lastsaveid;
+  return (cal_status & CALSTAT_APPLY) ? -1 : 0;
+}
+
+static cal_verdict_t cal_measure(standard_t standard, uint32_t start, uint32_t stop) {
+  static const uint8_t type[] = {CAL_OPEN, CAL_SHORT, CAL_LOAD, CAL_THRU};
+  static const uint16_t flag[] = {CALSTAT_OPEN, CALSTAT_SHORT, CALSTAT_LOAD, CALSTAT_THRU};
+  if (standard > STANDARD_THRU) return MEASURE_FAILED;
+  if (standard == STANDARD_OPEN) {  // a new calibration over the range (as `cal reset`)
+    if (!wizard_measuring) slot_before = lastsaveid;
+    wizard_measuring = true;
+    pause_sweep();
+    set_sweep_frequency(ST_START, start);
+    set_sweep_frequency(ST_STOP, stop);
+    cal_status = 0;
+  }
+  cal_collect(type[standard]);
+  const cal_verdict_t v = cal_check(standard, (const float (*)[2])cal_data[type[standard]],
+                                    (const float (*)[2])cal_data[CAL_OPEN], (const float (*)[2])cal_data[CAL_SHORT], sweep_points);
+  if (v != MEASURED) cal_status &= ~flag[standard];  // not taken: cal_done mustn't use it (a THRU then skipped)
+  return v;
+}
+
+static bool cal_save(unsigned slot, uint32_t start, uint32_t stop) {
+  (void)start;
+  (void)stop;
+  wizard_measuring = false;
+  cal_done();
+  if (caldata_save(slot) != 0) return false;
+  // Read it back: NanoVNA-D doesn't check what the flash took.
+  return memcmp((const void *)(SAVE_PROP_CONFIG_ADDR + slot * SAVE_PROP_CONFIG_SIZE), &current_props, sizeof current_props) == 0;
+}
+
+// Cancel, or a save that failed: the slot in use before; with none, no calibration until a sweep picks one.
+static void cal_cancel(void) {
+  wizard_measuring = false;
+  if (slot_before != NO_SAVE_SLOT && load_properties(slot_before) == 0) return;
+  cal_status = 0;
+  lastsaveid = NO_SAVE_SLOT;
+}
+
 static const nanovna_ops_t ops = {.tune = tune_sweep, .stop = stop_sweep, .touch_cal = touch_cal_and_save,
+                                  .measure = cal_measure, .save = cal_save, .cancel = cal_cancel,
+                                  .slot = slot_info, .slot_in_use = slot_in_use,
 #ifdef __DFU_SOFTWARE_MODE__
                                   .dfu = ui_enter_dfu,
 #endif
-};  // calibration: not yet
+};
 
 // A sweep finished (main.c asks for REDRAW_PLOT): in Tune Mode, Charts or Antenna Check, its S11 per point
 // (measured[0], already calibrated) goes to the controls, which work out SWR (ui/tune.c, tested on the PC).

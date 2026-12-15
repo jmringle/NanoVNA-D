@@ -5,12 +5,15 @@
  * verdicts. Ranges: the user's choice of 2026-12-14 (HF 1.7-56, VHF 78-232, UHF 410-482, LoRa/33cm
  * 874-956 MHz, and one band).
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "../sim/sim.h"
 #include "../ui/ui.h"
 #include "../ui/cal_ranges.h"
+#include "../ui/cal_check.h"
+#include "../ui/screens.h"
 #include "../tables.h"
 
 static int failures = 0;
@@ -30,7 +33,8 @@ static void call(const char *what) { if (fake.count < 32) snprintf(fake.calls[fa
 
 static cal_verdict_t fake_measure(standard_t s, uint32_t start, uint32_t stop) {
   char c[48];
-  snprintf(c, sizeof c, "measure %s %u-%u", s == STANDARD_OPEN ? "open" : s == STANDARD_SHORT ? "short" : "load",
+  static const char *const names[] = {"open", "short", "load", "thru"};
+  snprintf(c, sizeof c, "measure %s %u-%u", names[s],
            (unsigned)start, (unsigned)stop);
   call(c);
   return fake.used < fake.scripted ? fake.script[fake.used++] : MEASURED;
@@ -45,7 +49,18 @@ static bool fake_save(unsigned slot, uint32_t start, uint32_t stop) {
 
 static void fake_cancel(void) { call("cancel"); }
 
-static const nanovna_ops_t ops = {.measure = fake_measure, .save = fake_save, .cancel = fake_cancel};
+// What the slots hold: slot 0 1.8-30 MHz, the rest empty; the calibration in use came from slot 0.
+static int in_use = 0;
+static bool fake_slot(unsigned slot, uint32_t *start, uint32_t *stop) {
+  if (slot != 0) return false;
+  *start = 1800000;
+  *stop = 30000000;
+  return true;
+}
+static int fake_slot_in_use(void) { return in_use; }
+
+static const nanovna_ops_t ops = {.measure = fake_measure, .save = fake_save, .cancel = fake_cancel,
+                                  .slot = fake_slot, .slot_in_use = fake_slot_in_use};
 
 static void reset_fake(void) { memset(&fake, 0, sizeof fake); fake.save_ok = true; }
 
@@ -145,7 +160,13 @@ static void the_steps_go_open_short_load_then_save(void) {
   controls_event(&ui, jog(UI_PRESS));
   CHECK(ui.standard == STANDARD_LOAD && on_screen(&ui, "Attach the LOAD"), "then LOAD");
   controls_event(&ui, jog(UI_PRESS));
-  CHECK(ui.screen == SCREEN_CAL_DONE && ui.saved && on_screen(&ui, "Saved: HF"), "then saved");
+  CHECK(ui.screen == SCREEN_CAL_STEP && ui.standard == STANDARD_THRU && on_screen(&ui, "Step 4 of 4, optional") &&
+        on_screen(&ui, "PORT 1 to PORT 2") && on_screen(&ui, "Skip"), "then THRU, step 4, with Skip");
+  char why[160];
+  CHECK(sim_check(why, sizeof why), "the THRU step fits (%s)", why);
+  controls_event(&ui, jog(UI_RIGHT));  // Skip
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_CAL_DONE && ui.saved && on_screen(&ui, "Saved: HF"), "Skip: saved without it");
   CHECK(fake.count == 4, "three measurements and a save, got %u calls", fake.count);
   CHECK(strcmp(fake.calls[0], "measure open 1700000-56000000") == 0, "%s", fake.calls[0]);
   CHECK(strcmp(fake.calls[1], "measure short 1700000-56000000") == 0, "%s", fake.calls[1]);
@@ -158,6 +179,8 @@ static void the_steps_go_open_short_load_then_save(void) {
 static void the_one_band_slot_saves_the_presets_own_sweep(void) {
   ui_state_t ui = at_ranges("ADS-B");
   for (int i = 0; i < 4; i++) controls_event(&ui, jog(UI_PRESS));
+  controls_event(&ui, jog(UI_RIGHT));  // THRU: Skip
+  controls_event(&ui, jog(UI_PRESS));
   char want[48];
   unsigned p = preset_index("ADS-B");
   snprintf(want, sizeof want, "save 4 %u-%u", (unsigned)presets[p].start, (unsigned)presets[p].stop);
@@ -218,7 +241,7 @@ static void cancel_puts_the_previous_calibration_back(void) {
 static void a_failed_save_says_so_and_puts_the_old_one_back(void) {
   ui_state_t ui = at_ranges("40m");
   fake.save_ok = false;
-  for (int i = 0; i < 4; i++) controls_event(&ui, jog(UI_PRESS));
+  for (int i = 0; i < 5; i++) controls_event(&ui, jog(UI_PRESS));  // and THRU measured
   CHECK(ui.screen == SCREEN_CAL_DONE && !ui.saved && on_screen(&ui, "Not saved"), "says it wasn't saved");
   CHECK(strcmp(fake.calls[fake.count - 1], "cancel") == 0, "the previous calibration is put back");
 }
@@ -243,7 +266,104 @@ static void touch_does_what_the_jog_does(void) {
   CHECK(ui.screen == SCREEN_PRESET_DETAIL, "a tap on nothing does nothing");
 }
 
+// THRU (on-device criteria 8, 9): measured, then saved; nothing arriving isn't taken; Cancel there too.
+static void the_thru_step(void) {
+  ui_state_t ui = at_ranges("40m");
+  for (int i = 0; i < 4; i++) controls_event(&ui, jog(UI_PRESS));  // HF, OPEN, SHORT, LOAD
+  fake.script[0] = NOTHING_ARRIVES;
+  fake.scripted = 1;
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.standard == STANDARD_THRU && on_screen(&ui, "Nothing arrives at PORT 2"), "nothing arrives: said, not taken");
+  char why[160];
+  CHECK(sim_check(why, sizeof why), "fits (%s)", why);
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_CAL_DONE && ui.saved, "measured: saved");
+  CHECK(strcmp(fake.calls[4], "measure thru 1700000-56000000") == 0 && strcmp(fake.calls[5], "save 0 1700000-56000000") == 0,
+        "thru measured, then the save (%s, %s)", fake.calls[4], fake.calls[5]);
+  ui = at_ranges("40m");
+  for (int i = 0; i < 4; i++) controls_event(&ui, jog(UI_PRESS));
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_RIGHT));  // Cancel
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_PRESET_DETAIL && strcmp(fake.calls[fake.count - 1], "cancel") == 0, "Cancel on THRU");
+}
+
+// What a slot holds now (criterion 10) and a calibration that can't come back (criterion 11).
+static void the_slot_and_the_calibration_in_use(void) {
+  char why[160];
+  ui_state_t ui = at_ranges("40m");  // HF: slot 1 (index 0)
+  CHECK(on_screen(&ui, "Slot 1 now: 1.8-30 MHz"), "the range screen says what the slot holds");
+  CHECK(sim_check(why, sizeof why), "fits (%s)", why);
+  controls_event(&ui, jog(UI_RIGHT));  // VHF: slot 2, empty
+  CHECK(on_screen(&ui, "Slot 2 is empty"), "an empty slot");
+  controls_event(&ui, jog(UI_LEFT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(!on_screen(&ui, "isn't saved: Cancel"), "from a slot: no warning");
+  in_use = -1;
+  ui = at_ranges("40m");
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(on_screen(&ui, "The calibration in use") && on_screen(&ui, "isn't saved: Cancel can't keep it"), "not from a slot: warned");
+  CHECK(sim_check(why, sizeof why), "fits (%s)", why);
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(!on_screen(&ui, "The calibration in use"), "gone once measuring");
+  in_use = 0;
+}
+
+// The raw-reading checks (criterion 8): standards compared with each other. Raw values on an odd scale and
+// turned, as an uncalibrated NanoVNA's are: OPEN at e00 + T, SHORT at e00 - T, LOAD at e00.
+#define N 5
+static float O[N][2], S[N][2], L[N][2], M[N][2];
+static void standards(void) {
+  for (int i = 0; i < N; i++) {
+    const float e0 = 0.08f, e1 = 0.02f * (float)i, tr = 0.7f - 0.05f * (float)i, ti = 0.4f;  // e00 and T
+    O[i][0] = e0 + tr; O[i][1] = e1 + ti;
+    S[i][0] = e0 - tr; S[i][1] = e1 - ti;
+    L[i][0] = e0;      L[i][1] = e1;
+  }
+}
+static void set_m(const float (*src)[2], float k) { for (int i = 0; i < N; i++) { M[i][0] = src[i][0] * k; M[i][1] = src[i][1] * k; } }
+static cal_verdict_t check(standard_t s) {
+  return cal_check(s, (const float (*)[2])M, (const float (*)[2])O, (const float (*)[2])S, N);
+}
+
+static void the_raw_checks(void) {
+  standards();
+  set_m(O, 1); CHECK(check(STANDARD_OPEN) == MEASURED, "OPEN: taken as it reads");
+  set_m(S, 1); CHECK(check(STANDARD_SHORT) == MEASURED, "a SHORT: taken");
+  set_m(O, 1); CHECK(check(STANDARD_SHORT) == READS_LIKE_OPEN, "the OPEN again at SHORT: reads like an OPEN");
+  set_m(L, 1); CHECK(check(STANDARD_LOAD) == MEASURED, "a LOAD: taken");
+  set_m(O, 1); CHECK(check(STANDARD_LOAD) == READS_LIKE_OPEN, "the OPEN at LOAD");
+  set_m(S, 1); CHECK(check(STANDARD_LOAD) == READS_LIKE_SHORT, "the SHORT at LOAD");
+  for (int i = 0; i < N; i++) { M[i][0] = L[i][0] + 0.15f; M[i][1] = L[i][1]; }  // a 50 ohm load, not perfect
+  CHECK(check(STANDARD_LOAD) == MEASURED, "a load a little off halfway: still taken");
+  for (int i = 0; i < N; i++) { M[i][0] = 0.4f; M[i][1] = 0.1f; }  // a thru: about the OPEN/SHORT half-distance
+  CHECK(check(STANDARD_THRU) == MEASURED, "a THRU: taken");
+  for (int i = 0; i < N; i++) { M[i][0] = 0.001f; M[i][1] = 0.002f; }  // leakage only
+  CHECK(check(STANDARD_THRU) == NOTHING_ARRIVES, "nothing at PORT 2");
+  M[2][0] = NAN;
+  CHECK(check(STANDARD_LOAD) == MEASURE_FAILED, "a reading that isn't a number: the sweep failed");
+  CHECK(cal_check(STANDARD_SHORT, (const float (*)[2])S, (const float (*)[2])O, (const float (*)[2])S, 0) == MEASURE_FAILED,
+        "no points: failed");
+}
+
+// Which saved slot a sweep uses (criterion 12): the narrowest covering it; none: -1.
+static void the_slot_for_a_sweep(void) {
+  const cal_slot_t slots[5] = {{true, 1700000, 56000000}, {true, 78000000, 232000000}, {false, 0, 0},
+                               {true, 7000000, 7300000}, {true, 6900000, 7400000}};
+  CHECK(cal_pick_slot(7000000, 7300000, slots, 5) == 3, "40m exactly: the 40m slot");
+  CHECK(cal_pick_slot(7050000, 7200000, slots, 5) == 3, "inside both 40m slots: the narrower");
+  CHECK(cal_pick_slot(6950000, 7300000, slots, 5) == 4, "only the wider covers it");
+  CHECK(cal_pick_slot(14000000, 14350000, slots, 5) == 0, "20m: HF");
+  CHECK(cal_pick_slot(1600000, 2000000, slots, 5) == -1, "below HF: none");
+  CHECK(cal_pick_slot(420000000, 450000000, slots, 5) == -1, "the empty slot never counts");
+  CHECK(cal_pick_slot(50000000, 80000000, slots, 5) == -1, "across two ranges: none");
+}
+
 int main(void) {
+  the_thru_step();
+  the_slot_and_the_calibration_in_use();
+  the_raw_checks();
+  the_slot_for_a_sweep();
   ranges_hold_the_presets_listed_with_them();
   calibrate_opens_on_the_range_for_the_preset();
   a_range_over_a_restricted_band_shows_the_notice();

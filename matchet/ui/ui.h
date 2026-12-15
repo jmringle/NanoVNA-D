@@ -19,7 +19,7 @@ typedef enum { UI_LEFT, UI_RIGHT, UI_PRESS, UI_TOUCH } ui_event_kind_t;
 typedef struct { ui_event_kind_t kind; int x, y; } ui_event_t;  // x, y: a touch, portrait screen pixels
 
 // The calibration standards, in the order the wizard asks for them.
-typedef enum { STANDARD_OPEN, STANDARD_SHORT, STANDARD_LOAD } standard_t;
+typedef enum { STANDARD_OPEN, STANDARD_SHORT, STANDARD_LOAD, STANDARD_THRU } standard_t;  // THRU: PORT 1 to PORT 2, optional
 
 // What a measurement of a standard found.
 typedef enum {
@@ -28,15 +28,20 @@ typedef enum {
   READS_LIKE_SHORT,    // not taken
   READS_LIKE_LOAD,     // not taken
   MEASURE_FAILED,      // not taken: the sweep didn't complete
+  NOTHING_ARRIVES,     // not taken: THRU, but nothing reaches PORT 2
 } cal_verdict_t;
 
 typedef struct {
   // Sweep start..stop (Hz) with the standard on PORT 1 and keep its readings, unless the verdict isn't MEASURED.
   cal_verdict_t (*measure)(standard_t standard, uint32_t start, uint32_t stop);
-  // Work out the calibration from the three standards and save it to flash slot `slot` (0-based).
+  // Work out the calibration from the standards measured (THRU if it was) and save it to flash slot `slot` (0-based).
   bool (*save)(unsigned slot, uint32_t start, uint32_t stop);
   // Put back the calibration that was in use before the wizard started measuring.
   void (*cancel)(void);
+  // What flash slot `slot` holds: false when it's empty (no saved calibration).
+  bool (*slot)(unsigned slot, uint32_t *start, uint32_t *stop);
+  // The slot the calibration in use came from, or -1 (made over USB and not saved: Cancel can't bring it back).
+  int (*slot_in_use)(void);
   // Tune Mode and Charts: sweep start..stop over and over; each finished sweep comes back through controls_sweep.
   void (*tune)(uint32_t start, uint32_t stop);
   // Stop sweeping until the next tune: leaving a test whose sweep goes outside the bands (the transformer's).

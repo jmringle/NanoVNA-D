@@ -26,7 +26,8 @@ static void shot(const ui_state_t *ui, const char *folder, const char *name) {
 }
 
 // A fake NanoVNA for the wizard: answers with each verdict in turn, then saves (or fails to, on request).
-static const cal_verdict_t verdicts[] = {MEASURED, READS_LIKE_OPEN, READS_LIKE_SHORT, READS_LIKE_LOAD, MEASURE_FAILED};
+static const cal_verdict_t verdicts[] = {MEASURED, READS_LIKE_OPEN, READS_LIKE_SHORT, READS_LIKE_LOAD, MEASURE_FAILED,
+                                         MEASURED, MEASURED, NOTHING_ARRIVES};
 static unsigned next_verdict = 0;
 static bool save_ok = true;
 static cal_verdict_t sim_measure(standard_t s, uint32_t a, uint32_t b) {
@@ -38,7 +39,12 @@ static void sim_cancel(void) {}
 static void sim_tune(uint32_t a, uint32_t b) { (void)a; (void)b; }
 static void sim_touch_cal(void) {}
 static void sim_dfu(void) {}
-static const nanovna_ops_t sim_ops = {.measure = sim_measure, .save = sim_save, .cancel = sim_cancel, .tune = sim_tune};
+// Slots: the even ones hold 1.8-30 MHz, the odd ones are empty; the calibration in use isn't from a slot, so
+// the first step shows the warning.
+static bool sim_slot(unsigned slot, uint32_t *a, uint32_t *b) { *a = 1800000; *b = 30000000; return slot % 2 == 0; }
+static int sim_slot_in_use(void) { return -1; }
+static const nanovna_ops_t sim_ops = {.measure = sim_measure, .save = sim_save, .cancel = sim_cancel, .tune = sim_tune,
+                                      .slot = sim_slot, .slot_in_use = sim_slot_in_use};
 
 static void press(ui_state_t *ui) { controls_event(ui, (ui_event_t){.kind = UI_PRESS}); }
 static void right(ui_state_t *ui) { controls_event(ui, (ui_event_t){.kind = UI_RIGHT}); }
