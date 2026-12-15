@@ -18,6 +18,8 @@ What differs from NanoVNA-D v1.2.46 outside `matchet/`:
 
 - **`Makefile`:** `MATCHET_UI=1` builds Matchet's screens in place of NanoVNA-D's (`ui.c`, `plot.c` and their fonts).
   Without it, the build is NanoVNA-D's own, with the fix below.
+- **`nanovna.h` and `Makefile`:** Matchet's build leaves out the SD card (FatFs, screenshots and firmware copies to
+  the card, `config.ini` at power-on, the `sd_*` USB commands) to free program space. `MATCHET_SD=1` puts it back.
 - **`NANOVNA_STM32_F072/adc_v1.c`:** a fix for a startup hang with newer compilers (GCC 13): the STM32F0's ADC can
   miss its first enable (the chip's ADEN erratum), so it's set again until the ADC says it's ready.
 
@@ -25,6 +27,7 @@ Building and testing Matchet:
 
 ```
 make TARGET=F072 MATCHET_UI=1 BUILDDIR=build-matchet   # build-matchet/H.bin, for the 2.8" NanoVNA-H only
+make TARGET=F072 MATCHET_UI=1 MATCHET_SD=1 BUILDDIR=build-matchet-sd   # the same with the SD card
 make -C matchet test                                    # the screens' logic and drawing, on the PC
 make -C matchet sim                                     # every screen as a screenshot; fails on overlapping text
 ```

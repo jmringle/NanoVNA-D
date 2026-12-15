@@ -10,6 +10,8 @@
 // Home and the check menu: a title and one column of full-width buttons, `focus` lit.
 void draw_menu(const char *title, const char *const *labels, unsigned count, unsigned focus);
 int menu_button_at(unsigned count, int x, int y);  // the button under a touch, or -1
+// Settings' firmware update question: Back and Enter as a menu, and what Enter does under them.
+void draw_dfu_ask(unsigned focus);
 
 // The list: a Back row, then the presets. `back`: the Back row is lit, not the preset `selected` (an index
 // into presets[], tables.h).
@@ -66,12 +68,14 @@ bool chart_smith_point(const float gamma[2], int *x, int *y);  // outside the ci
 // What a chart screen shows: text slots as Tune Mode's (name, restricted, "Best SWR at ...", the value
 // big, which way to trim and how much, the cursor), the trace's points (255: none), the cursor and the
 // scale. The focus: 0 the cursor, 1 Back, 2 the switch.
-#define CHART_SLOTS 7
+// Slot 7: the 2:1 bandwidth in words, between the SWR graph's edge labels; span_x0..span_x1 its bar under
+// the graph (0: none).
+#define CHART_SLOTS 8
 #define CHART_NONE 255
 typedef struct {
   tune_slot_t slot[CHART_SLOTS];
   uint8_t x[TUNE_POINTS], y[TUNE_POINTS];
-  uint8_t count, cursor, top, focus, preset, antenna;
+  uint8_t count, cursor, top, focus, preset, antenna, span_x0, span_x1;
   bool smith, any;     // any: Home's chart over any range (no band, no antenna type)
   uint32_t from, to;   // what the SWR graph spans, Hz
 } chart_view_t;

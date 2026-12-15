@@ -115,3 +115,71 @@ bool format_swr(char *out, size_t size, float swr) {
   out[4] = 0;
   return true;
 }
+
+// One side of the span, walking from `best` by `way` (-1 or +1): its edge and whether it's open.
+static uint32_t span_edge(const float (*gamma)[2], unsigned count, uint32_t start, uint32_t stop, unsigned best,
+                          int way, bool *open) {
+  unsigned i = best;
+  for (;;) {
+    const bool end = way < 0 ? i == 0 : i + 1 >= count;
+    const float next = end ? TUNE_NO_READING : tune_swr(gamma[i + way]);
+    if (!is_reading(next)) { *open = true; return tune_hz(start, stop, count, i); }  // the end, or a bad point
+    if (next > 2.0f) break;
+    i += way;
+  }
+  // Between point i (2.0 or less) and the next (over 2.0): where a straight line crosses 2.0.
+  const float here = tune_swr(gamma[i]), next = tune_swr(gamma[i + way]);
+  const float f = (2.0f - here) / (next - here);
+  const uint32_t a = tune_hz(start, stop, count, i), b = tune_hz(start, stop, count, i + way);
+  *open = false;
+  return way < 0 ? a - (uint32_t)(f * (float)(a - b) + 0.5f) : a + (uint32_t)(f * (float)(b - a) + 0.5f);
+}
+
+span_t tune_span(const float (*gamma)[2], unsigned count, uint32_t start, uint32_t stop) {
+  span_t s = {0};
+  const dip_t dip = tune_dip(gamma, count);
+  if (!dip.found || dip.swr > 2.0f) return s;
+  s.found = true;
+  s.low = span_edge(gamma, count, start, stop, dip.index, -1, &s.low_open);
+  s.high = span_edge(gamma, count, start, stop, dip.index, 1, &s.high_open);
+  return s;
+}
+
+static char *put_text(char *p, char *end, const char *s) {
+  while (*s && p < end - 1) *p++ = *s++;
+  *p = 0;
+  return p;
+}
+
+static char *put_number(char *p, char *end, unsigned n, unsigned digits) {  // at least `digits` digits
+  char d[12];
+  unsigned k = 0;
+  do { d[k++] = (char)('0' + n % 10); n /= 10; } while (n || k < digits);
+  while (k && p < end - 1) *p++ = d[--k];
+  *p = 0;
+  return p;
+}
+
+void format_span(char *out, size_t size, const span_t *span, uint32_t band_low, uint32_t band_high) {
+  char *p = out, *end = out + size;
+  out[0] = 0;
+  if (!span->found || size < 16) return;
+  p = put_text(p, end, "2:1 ");
+  if (band_high && span->low <= band_low && span->high >= band_high) { put_text(p, end, "whole band"); return; }
+  const uint32_t hz = span->high - span->low;
+  if (hz < 1000) { put_text(p, end, "under 1 kHz"); return; }
+  const char *plus = span->low_open || span->high_open ? "+" : "";
+  const unsigned khz = (hz + 500) / 1000;
+  if (khz < 1000) {
+    p = put_number(p, end, khz, 1);
+    p = put_text(p, end, plus);
+    put_text(p, end, " kHz");
+  } else {
+    p = put_number(p, end, khz / 1000, 1);
+    p = put_text(p, end, ".");
+    p = put_number(p, end, khz % 1000, 3);
+    p = put_text(p, end, plus);
+    put_text(p, end, " MHz");
+  }
+}
+

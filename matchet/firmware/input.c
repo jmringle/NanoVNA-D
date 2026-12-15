@@ -425,7 +425,19 @@ static void stop_sweep(void) { pause_sweep(); }
 _Static_assert(SWEEP_MIN_HZ == FREQUENCY_MIN && SWEEP_MAX_HZ == FREQUENCY_MAX, "Matchet's sweep limits are NanoVNA-D's");
 _Static_assert(SWEEP_HARMONICS_HZ == FREQUENCY_THRESHOLD, "the harmonics line starts where NanoVNA-D's harmonics do");
 
-static const nanovna_ops_t ops = {.tune = tune_sweep, .stop = stop_sweep};  // calibration: not yet
+// Settings' touch calibration: NanoVNA-D's crosses, then saved to the settings area as its Config, Save does
+// (config_save: never the calibration slots or the program). The touchcal USB command leaves the saving to
+// saveconfig, as in NanoVNA-D.
+static void touch_cal_and_save(void) {
+  ui_touch_cal_exec();
+  config_save();
+}
+
+static const nanovna_ops_t ops = {.tune = tune_sweep, .stop = stop_sweep, .touch_cal = touch_cal_and_save,
+#ifdef __DFU_SOFTWARE_MODE__
+                                  .dfu = ui_enter_dfu,
+#endif
+};  // calibration: not yet
 
 // A sweep finished (main.c asks for REDRAW_PLOT): in Tune Mode, Charts or Antenna Check, its S11 per point
 // (measured[0], already calibrated) goes to the controls, which work out SWR (ui/tune.c, tested on the PC).

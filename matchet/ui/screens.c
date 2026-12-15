@@ -93,9 +93,9 @@ int preset_list_row_at(const preset_list_t *list, int x, int y) {
 
 // Home and the check menu: full-width buttons down the screen.
 #define MENU_TOP 40
-// Up to four buttons are tall; Home's six are shorter, so all of them fit without scrolling.
-static int menu_h(unsigned count) { return count > 4 ? 38 : 48; }
-static int menu_step(unsigned count) { return count > 4 ? 46 : 58; }
+// Up to four buttons are tall; Home's six or seven are shorter, so all of them fit without scrolling.
+static int menu_h(unsigned count) { return count > 6 ? 32 : count > 4 ? 38 : 48; }
+static int menu_step(unsigned count) { return count > 6 ? 38 : count > 4 ? 46 : 58; }
 
 void draw_menu(const char *heading, const char *const *labels, unsigned count, unsigned focus) {
   clear_screen();
@@ -107,6 +107,15 @@ void draw_menu(const char *heading, const char *const *labels, unsigned count, u
     gfx_text((SCREEN_W - gfx_text_width(labels[i], &font_body)) / 2, y + (menu_h(count) - font_body.height) / 2,
              labels[i], &font_body, COLOR_WHITE);
   }
+}
+
+void draw_dfu_ask(unsigned focus) {
+  static const char *const labels[] = {"Back", "Enter"};
+  static const char *const lines[] = {"Firmware update mode:", "the NanoVNA waits for", "the Matchet app's",
+                                      "Firmware tab. Power", "off and on to leave."};
+  draw_menu("Firmware update", labels, 2, focus);
+  if (!block_changed(PARTS - 1, SIG_START, 160, 5 * LINE_H)) return;
+  for (int i = 0; i < 5; i++) gfx_text(8, 160 + i * LINE_H, lines[i], &font_body, COLOR_WHITE);
 }
 
 int menu_button_at(unsigned count, int x, int y) {
@@ -579,8 +588,12 @@ bool chart_smith_point(const float gamma[2], int *x, int *y) {
 // What's behind a pixel: the SWR graph's zones inside it, black elsewhere. Erasing the old trace paints
 // this, so the zones show through again.
 static const chart_view_t *behind_view;
+static uint8_t bar_x0, bar_x1;  // the 2:1 bar on the screen now (0: none)
+#define BAR_Y (CHART_BOTTOM + 2)
+#define BAR_H 2
 static color_t chart_behind(int x, int y) {
   const chart_view_t *v = behind_view;
+  if (bar_x0 && y >= BAR_Y && y < BAR_Y + BAR_H && x >= bar_x0 && x <= bar_x1) return COLOR_GOOD;
   if (v->smith || x < CHART_LEFT || x > CHART_RIGHT || y < CHART_TOP || y > CHART_BOTTOM) return COLOR_BLACK;
   if (y >= chart_swr_y(1.5f, v->top)) return COLOR_ZONE_GOOD;
   if (y >= chart_swr_y(3.0f, v->top)) return COLOR_ZONE_OK;
@@ -713,6 +726,22 @@ static void chart_crop_to_band(chart_view_t *v, const preset_t *p) {
   }
 }
 
+// The 2:1 bandwidth (2:1 criteria 1-3): the bar under the graph, cropped to it, and the words centered
+// between the edge labels when there's room for them.
+static void chart_span(chart_view_t *v, const tune_t *t, uint32_t start, uint32_t stop, uint32_t low, uint32_t high) {
+  const span_t s = tune_span(t->gamma, v->count, start, stop);
+  if (!s.found) return;
+  const int x0 = chart_x(v->from, v->to, s.low), x1 = chart_x(v->from, v->to, s.high);
+  if (x1 > x0) { v->span_x0 = (uint8_t)x0; v->span_x1 = (uint8_t)x1; }
+  char words[24], from[12], to[12];
+  format_span(words, sizeof words, &s, low, high);
+  format_mhz(from, sizeof from, v->from);
+  format_mhz(to, sizeof to, v->to);
+  const int w = gfx_text_width(words, &font_body), x = (CHART_LEFT + CHART_RIGHT + 1 - w) / 2;
+  if (x >= CHART_LEFT + gfx_text_width(from, &font_body) + 6 && x + w <= CHART_RIGHT + 1 - gfx_text_width(to, &font_body) - 6)
+    chart_slot(&v->slot[7], x, CHART_BOTTOM + 4, words, &font_body, COLOR_GOOD);
+}
+
 // Slots: 0 the preset, 1 "Restricted band" beside it, 2 "Best SWR at ...", 3 its value big under it (wide
 // values don't fit beside "at 1240.001 MHz"), 4-5 beside the value which way to trim and about how much,
 // 6 the cursor's frequency and SWR under the graph.
@@ -722,6 +751,7 @@ void chart_view(const ui_state_t *ui, chart_view_t *v) {
   const tune_t *t = &ui->tune;
   char line[32], value[8], *q, *end = line + sizeof line;
   for (int i = 0; i < CHART_SLOTS; i++) chart_slot(&v->slot[i], 0, 0, "", &font_body, COLOR_WHITE);
+  v->span_x0 = v->span_x1 = 0;
   v->any = ui->screen == SCREEN_SWEEP;
   // The sweep and what the SWR graph spans: a band's, or all of a Home chart's.
   uint32_t start = p->start, stop = p->stop;
@@ -767,6 +797,7 @@ void chart_view(const ui_state_t *ui, chart_view_t *v) {
   if (v->count == 0) { chart_slot(&v->slot[3], 4, 48, "Sweeping...", &font_body, COLOR_WHITE); return; }
   dip_t dip = tune_dip(t->gamma, v->count);
   if (!any || !dip.found) { chart_slot(&v->slot[3], 4, 48, "No reading", &font_body, COLOR_NOTICE); return; }
+  if (!ui->smith) chart_span(v, t, start, stop, v->any ? 0 : p->low, v->any ? 0 : p->high);
   if (v->any) {  // one line for the best; the cursor's two where a band's big value is
     char hz[16];
     format_swr(value, sizeof value, dip.swr);
@@ -887,8 +918,14 @@ void draw_chart_view(const chart_view_t *before, const chart_view_t *now) {
     if (n->text[0]) gfx_text(n->x, n->y, n->text, n->font, n->color);
   }
   if (!before || before->focus != now->focus || before->antenna != now->antenna) chart_buttons(now);
-  if (before && same_trace(before, now)) return;
-  if (before && same_points(before, now)) {  // only the cursor moved: erase its old square, not the trace
+  // The 2:1 bar, when it moved. It can cover the cursor's square (at SWR 1): then the trace is drawn again.
+  const bool bar_moved = before && (before->span_x0 != now->span_x0 || before->span_x1 != now->span_x1);
+  if (bar_moved && before->span_x0) gfx_fill(before->span_x0, BAR_Y, before->span_x1 - before->span_x0 + 1, BAR_H, COLOR_BLACK);
+  if ((!before || bar_moved) && now->span_x0) gfx_fill(now->span_x0, BAR_Y, now->span_x1 - now->span_x0 + 1, BAR_H, COLOR_GOOD);
+  bar_x0 = now->span_x0;
+  bar_x1 = now->span_x1;
+  if (before && !bar_moved && same_trace(before, now)) return;
+  if (before && !bar_moved && same_points(before, now)) {  // only the cursor moved: erase its old square, not the trace
     behind_view = before;
     erasing = true;
     if (before->cursor < before->count && before->y[before->cursor] != CHART_NONE)

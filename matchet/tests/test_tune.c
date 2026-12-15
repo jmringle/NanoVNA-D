@@ -281,8 +281,59 @@ static void the_update_call_matches_a_full_redraw(void) {
   CHECK(pixels_changed() == 0, "draw_tune_update ends as draw_tune (%u pixels differ)", pixels_changed());
 }
 
+// 2:1 bandwidth (2:1 criteria 1, 3, 5). Worked by hand: 11 points over 7.0-7.3 MHz, 30 kHz apart. SWR
+// 1.0 at point 5, up 0.4 a point: 1.8 at 3 and 7, 2.2 at 2 and 8. A straight line from 1.8 to 2.2 crosses
+// 2.0 halfway: 7.090 - 0.015 = 7.075 MHz and 7.210 + 0.015 = 7.225 MHz, 150 kHz wide.
+static float span_g[11][2];
+static void span_swr(unsigned i, float swr) { span_g[i][0] = (swr - 1.0f) / (swr + 1.0f); span_g[i][1] = 0.0f; }
+static span_t span_of(void) { return tune_span((const float (*)[2])span_g, 11, 7000000, 7300000); }
+static bool near_hz(uint32_t got, uint32_t want) { return got + 50 >= want && got <= want + 50; }
+
+static void the_2_to_1_span(void) {
+  char s[32];
+  for (unsigned i = 0; i < 11; i++) span_swr(i, 1.0f + 0.4f * (float)(i > 5 ? i - 5 : 5 - i));
+  span_t sp = span_of();
+  CHECK(sp.found && near_hz(sp.low, 7075000) && near_hz(sp.high, 7225000) && !sp.low_open && !sp.high_open,
+        "the V: 7.075-7.225 MHz (got %u-%u)", (unsigned)sp.low, (unsigned)sp.high);
+  format_span(s, sizeof s, &sp, 0, 0);
+  CHECK(strcmp(s, "2:1 150 kHz") == 0, "\"2:1 150 kHz\" (got %s)", s);
+  format_span(s, sizeof s, &sp, 7100000, 7200000);
+  CHECK(strcmp(s, "2:1 whole band") == 0, "it covers 7.1-7.2: whole band (got %s)", s);
+  format_span(s, sizeof s, &sp, 7000000, 7300000);
+  CHECK(strcmp(s, "2:1 150 kHz") == 0, "it doesn't cover 7.0-7.3 (got %s)", s);
+  for (unsigned i = 0; i < 11; i++) span_swr(i, 1.5f);
+  sp = span_of();
+  CHECK(sp.found && sp.low == 7000000 && sp.high == 7300000 && sp.low_open && sp.high_open, "flat 1.5: the whole sweep, both open");
+  format_span(s, sizeof s, &sp, 0, 0);
+  CHECK(strcmp(s, "2:1 300+ kHz") == 0, "at least: \"2:1 300+ kHz\" (got %s)", s);
+  for (unsigned i = 0; i < 11; i++) span_swr(i, 3.0f);
+  CHECK(!span_of().found, "over 2 everywhere: none");
+  format_span(s, sizeof s, &(span_t){0}, 0, 0);
+  CHECK(s[0] == 0, "none: no words");
+  for (unsigned i = 0; i < 11; i++) span_swr(i, 1.0f + 0.4f * (float)(i > 5 ? i - 5 : 5 - i));
+  span_g[4][0] = NAN;
+  sp = span_of();
+  CHECK(sp.found && sp.low == 7150000 && sp.low_open && near_hz(sp.high, 7225000) && !sp.high_open,
+        "a bad point at 4 ends the span at 5, open (got %u-%u)", (unsigned)sp.low, (unsigned)sp.high);
+  for (unsigned i = 0; i < 11; i++) span_swr(i, 1.0f + 0.4f * (float)i);  // best at the start
+  sp = span_of();
+  CHECK(sp.found && sp.low == 7000000 && sp.low_open && near_hz(sp.high, 7075000), "at the sweep's start: open there");
+  span_g[3][0] = 1.0f;  // off the scale past the span: the crossing is at the last point under 2
+  sp = span_of();
+  CHECK(sp.found && near_hz(sp.high, 7060000) && !sp.high_open, "off the scale next: ends at 7.060 (got %u)", (unsigned)sp.high);
+  for (unsigned i = 0; i < 11; i++) { span_g[i][0] = NAN; span_g[i][1] = 0.0f; }
+  CHECK(!span_of().found, "no reading: none");
+  sp = (span_t){true, 7000000, 8250000, false, false};
+  format_span(s, sizeof s, &sp, 0, 0);
+  CHECK(strcmp(s, "2:1 1.250 MHz") == 0, "1 MHz and over in MHz (got %s)", s);
+  sp = (span_t){true, 1240000000, 1240000400, false, false};
+  format_span(s, sizeof s, &sp, 0, 0);
+  CHECK(strcmp(s, "2:1 under 1 kHz") == 0, "under 1 kHz (got %s)", s);
+}
+
 int main(void) {
   the_arithmetic();
+  the_2_to_1_span();
   tune_opens_from_a_preset_and_sweeps_its_range();
   the_dip_is_big_with_which_way_to_trim();
   the_cursor_starts_mid_band_and_moves_a_point_at_a_time();

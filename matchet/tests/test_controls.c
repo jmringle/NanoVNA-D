@@ -216,6 +216,75 @@ static void battery_on_home(void) {
     CHECK(sim_check(why, sizeof why), "%d mV: fits (%s)", mv, why);
   }
 }
+// Settings (Settings criteria 1-5): last on Home; touch calibration; the firmware update mode asks first.
+static int touch_cals, dfus;
+static void count_touch_cal(void) { touch_cals++; }
+static void count_dfu(void) { dfus++; }
+static const nanovna_ops_t with_settings = {.tune = sweep_nothing, .touch_cal = count_touch_cal, .dfu = count_dfu};
+
+static void settings(void) {
+  char why[160];
+  ui_state_t ui;
+  controls_init(&ui, &with_settings);
+  touch_cals = dfus = 0;
+  const sim_text_t *s = (sim_clear(), controls_draw(&ui), drawn("Settings")), *m = drawn("Smith chart");
+  CHECK(s && m && m->y < s->y, "Settings is last on Home, below Smith chart");
+  CHECK(sim_check(why, sizeof why), "Home's seven buttons fit (%s)", why);
+  for (int i = 0; i < 9; i++) controls_event(&ui, jog(UI_RIGHT));
+  CHECK(lit(&ui, "Settings"), "the jog reaches Settings");
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_SETTINGS && lit(&ui, "Touch calibration") && on_screen(&ui, "Firmware update") &&
+        on_screen(&ui, "Back"), "Settings: Touch calibration lit, Firmware update, Back");
+  CHECK(sim_check(why, sizeof why), "Settings fits (%s)", why);
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(touch_cals == 1 && ui.screen == SCREEN_SETTINGS, "Touch calibration runs, back on Settings");
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_DFU_ASK && lit(&ui, "Back") && on_screen(&ui, "Enter") && dfus == 0,
+        "Firmware update asks first, Back lit");
+  CHECK(sim_check(why, sizeof why), "the question fits (%s)", why);
+  controls_event(&ui, jog(UI_LEFT));
+  controls_event(&ui, jog(UI_RIGHT));
+  CHECK(lit(&ui, "Enter") && dfus == 0, "moving to Enter doesn't enter");
+  controls_event(&ui, touch(2, 2));
+  CHECK(dfus == 0 && ui.screen == SCREEN_DFU_ASK, "a tap on nothing doesn't either");
+  controls_event(&ui, jog(UI_LEFT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_SETTINGS && dfus == 0, "Back: Settings, no update mode");
+  controls_event(&ui, jog(UI_PRESS));
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(dfus == 1, "Enter: the update mode");
+  controls_init(&ui, &with_settings);
+  for (int i = 0; i < 9; i++) controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_HOME && lit(&ui, "Settings"), "Settings' Back: Home, on Settings");
+  s = (sim_clear(), controls_draw(&ui), drawn("Settings"));
+  if (s) controls_event(&ui, touch(s->x + 2, s->y + 2));
+  CHECK(ui.screen == SCREEN_SETTINGS, "a tap opens Settings");
+  const nanovna_ops_t only_dfu = {.dfu = count_dfu};
+  controls_init(&ui, &only_dfu);
+  CHECK(on_screen(&ui, "Bands") && on_screen(&ui, "Settings") && !on_screen(&ui, "SWR chart"),
+        "no sweeps: Bands and Settings");
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_SETTINGS && !on_screen(&ui, "Touch calibration") && lit(&ui, "Firmware update"),
+        "no touch calibration given: its button hidden");
+  const nanovna_ops_t only_touch = {.touch_cal = count_touch_cal};
+  controls_init(&ui, &only_touch);
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(on_screen(&ui, "Touch calibration") && !on_screen(&ui, "Firmware update"), "no DFU given: its button hidden");
+  for (int i = 0; i < 3; i++) controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_HOME, "and the last button is Back");
+  controls_init(&ui, &sweeps);
+  CHECK(!on_screen(&ui, "Settings"), "neither function: no Settings");
+}
+
 static void power_on_screen(void) {
   char why[160];
   sim_clear();
@@ -236,6 +305,7 @@ int main(void) {
   every_preset_can_be_reached_with_the_jog_alone();
   battery_on_home();
   power_on_screen();
+  settings();
   printf("%s\n", failures ? "FAILED" : "ok: controls tests");
   return failures ? 1 : 0;
 }

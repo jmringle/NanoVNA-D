@@ -36,5 +36,12 @@ void format_length(char *out, size_t size, unsigned inch_tenths);
 void tune_graph_range(uint32_t start, uint32_t stop, uint32_t low, uint32_t high, uint32_t *from, uint32_t *to);
 dip_side_t tune_side(uint32_t hz, uint32_t low, uint32_t high);                      // edges are in the band
 bool format_swr(char *out, size_t size, float swr);  // "1.35", ">10"; false and "" if it isn't a reading
+// The 2:1 span: around the best SWR, the points at 2.0 or less, and past them where a straight line to the
+// next point crosses 2.0. A sweep end or a point that isn't a reading ends it there: open (it's at least that).
+typedef struct { bool found; uint32_t low, high; bool low_open, high_open; } span_t;
+span_t tune_span(const float (*gamma)[2], unsigned count, uint32_t start, uint32_t stop);
+// "2:1 150 kHz", "2:1 300+ kHz" (open), "2:1 1.250 MHz", "2:1 under 1 kHz"; "2:1 whole band" when it
+// covers band_low..band_high (band_high 0: no band); "" with no span. At least 16 bytes.
+void format_span(char *out, size_t size, const span_t *span, uint32_t band_low, uint32_t band_high);
 
 #endif

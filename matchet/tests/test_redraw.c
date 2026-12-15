@@ -29,8 +29,10 @@ static cal_verdict_t fake_measure(standard_t s, uint32_t a, uint32_t b) {
 }
 static bool fake_save(unsigned slot, uint32_t a, uint32_t b) { (void)slot; (void)a; (void)b; return true; }
 static void fake_cancel(void) {}
+static void fake_touch_cal(void) {}
+static void fake_dfu(void) {}
 static const nanovna_ops_t ops = {.tune = fake_sweep, .stop = fake_stop, .measure = fake_measure, .save = fake_save,
-                                  .cancel = fake_cancel};
+                                  .cancel = fake_cancel, .touch_cal = fake_touch_cal, .dfu = fake_dfu};
 
 static color_t kept[SCREEN_H][SCREEN_W];
 // A cursor step's flash, in pixels that go away and come back: before this fix, erasing and redrawing the
@@ -77,8 +79,16 @@ static void repeat(ui_state_t *ui, ui_event_kind_t kind, unsigned n, const char 
 static void menus_and_list(void) {
   ui_state_t ui;
   controls_init(&ui, &ops);
-  repeat(&ui, UI_RIGHT, 7, "Home down");
-  repeat(&ui, UI_LEFT, 7, "Home up");
+  repeat(&ui, UI_RIGHT, 8, "Home down");
+  controls_event(&ui, (ui_event_t){.kind = UI_PRESS});  // Settings
+  repeat(&ui, UI_RIGHT, 3, "Settings");
+  repeat(&ui, UI_LEFT, 1, "Settings up");
+  controls_event(&ui, (ui_event_t){.kind = UI_PRESS});  // the firmware update question
+  repeat(&ui, UI_RIGHT, 2, "firmware update question");
+  repeat(&ui, UI_LEFT, 2, "firmware update question back");
+  controls_init(&ui, &ops);
+  repeat(&ui, UI_RIGHT, 8, "Home down");
+  repeat(&ui, UI_LEFT, 8, "Home up");
   controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
   controls_event(&ui, (ui_event_t){.kind = UI_PRESS});  // the check's menu
   repeat(&ui, UI_RIGHT, 3, "check menu");

@@ -36,6 +36,8 @@ static cal_verdict_t sim_measure(standard_t s, uint32_t a, uint32_t b) {
 static bool sim_save(unsigned slot, uint32_t a, uint32_t b) { (void)slot; (void)a; (void)b; return save_ok; }
 static void sim_cancel(void) {}
 static void sim_tune(uint32_t a, uint32_t b) { (void)a; (void)b; }
+static void sim_touch_cal(void) {}
+static void sim_dfu(void) {}
 static const nanovna_ops_t sim_ops = {.measure = sim_measure, .save = sim_save, .cancel = sim_cancel, .tune = sim_tune};
 
 static void press(ui_state_t *ui) { controls_event(ui, (ui_event_t){.kind = UI_PRESS}); }
@@ -422,6 +424,21 @@ int main(int argc, char **argv) {
       shot(&ui, argv[1], name);
     }
     screens += 6;
+  }
+  {  // Settings (Settings criterion 6): Home with seven buttons, Settings, the question with each button lit
+    static const nanovna_ops_t settings_ops = {.tune = sim_tune, .touch_cal = sim_touch_cal, .dfu = sim_dfu};
+    ui_state_t ui;
+    controls_init(&ui, &settings_ops);
+    for (int i = 0; i < 6; i++) controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
+    shot(&ui, argv[1], "settings-home");
+    controls_event(&ui, (ui_event_t){.kind = UI_PRESS});
+    shot(&ui, argv[1], "settings");
+    controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
+    controls_event(&ui, (ui_event_t){.kind = UI_PRESS});
+    shot(&ui, argv[1], "settings-dfu-back");
+    controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
+    shot(&ui, argv[1], "settings-dfu-enter");
+    screens += 4;
   }
   printf("%s: %u screens\n", failures ? "FAILED" : "ok", screens);
   return failures ? 1 : 0;

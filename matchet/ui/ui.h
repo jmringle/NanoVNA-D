@@ -14,7 +14,7 @@ typedef enum { ANTENNA_DIPOLE, ANTENNA_VERTICAL, ANTENNA_EFHW, ANTENNA_OTHER, AN
 
 typedef enum { SCREEN_HOME, SCREEN_CHECK_MENU, SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_TUNE, SCREEN_CHART, SCREEN_CHECK,
                SCREEN_TRANSFORMER_SETUP, SCREEN_TRANSFORMER, SCREEN_CABLE_SETUP, SCREEN_CABLE,
-               SCREEN_SWEEP_SETUP, SCREEN_SWEEP } screen_t;
+               SCREEN_SWEEP_SETUP, SCREEN_SWEEP, SCREEN_SETTINGS, SCREEN_DFU_ASK } screen_t;
 typedef enum { UI_LEFT, UI_RIGHT, UI_PRESS, UI_TOUCH } ui_event_kind_t;
 typedef struct { ui_event_kind_t kind; int x, y; } ui_event_t;  // x, y: a touch, portrait screen pixels
 
@@ -41,7 +41,11 @@ typedef struct {
   void (*tune)(uint32_t start, uint32_t stop);
   // Stop sweeping until the next tune: leaving a test whose sweep goes outside the bands (the transformer's).
   void (*stop)(void);
-} nanovna_ops_t;  // a function left NULL hides what needs it (Calibrate; Tune and Chart)
+  // Settings: NanoVNA-D's touch calibration, saved to the settings area; returns when done.
+  void (*touch_cal)(void);
+  // Settings: the firmware update (DFU) mode; on the NanoVNA it doesn't return (power off and on to leave).
+  void (*dfu)(void);
+} nanovna_ops_t;  // a function left NULL hides what needs it (Calibrate; Tune and Chart; Settings' buttons)
 
 #define TUNE_POINTS 101  // the most points a NanoVNA-H sweep has (nanovna.h SWEEP_POINTS_MAX)
 

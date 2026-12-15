@@ -621,6 +621,69 @@ static void sweep_v(ui_state_t *ui, int dip) {
   controls_sweep(ui, (const float (*)[2])g, 101);
 }
 
+// 2:1 bandwidth (2:1 criteria 2-4). 40m sweeps 6785500-7514500 Hz, 7290 Hz a point; sweep_dip(50) reads 2.0
+// or less 9 points each side of 7.15 MHz: 18 x 7290 = 131 kHz, inside the band (7.0-7.3).
+static const sim_text_t *starting_2_to_1(const ui_state_t *ui) {
+  sim_clear();
+  controls_draw(ui);
+  for (unsigned i = 0; i < sim_text_count(); i++)
+    if (strncmp(sim_texts()[i].text, "2:1 ", 4) == 0) return &sim_texts()[i];
+  return NULL;
+}
+#define BAR_Y (CHART_BOTTOM + 2)
+static const sim_text_t *drawn(const char *text) {  // in what's on the simulator's screen now
+  for (unsigned i = 0; i < sim_text_count(); i++)
+    if (strcmp(sim_texts()[i].text, text) == 0) return &sim_texts()[i];
+  return NULL;
+}
+
+static void the_2_to_1_bandwidth(void) {
+  char why[160];
+  ui_state_t ui = charting("40m");
+  sweep_dip(&ui, 50);
+  const sim_text_t *s = starting_2_to_1(&ui);
+  CHECK(s && strcmp(s->text, "2:1 131 kHz") == 0, "40m: \"2:1 131 kHz\" (got %s)", s ? s->text : "nothing");
+  const sim_text_t *lo = drawn("7"), *hi = drawn("7.3");
+  CHECK(s && lo && hi && s->y == lo->y && s->x > lo->x + gfx_text_width("7", &font_body) &&
+        s->x + gfx_text_width(s->text, &font_body) < hi->x, "between the edge labels");
+  CHECK(sim_check(why, sizeof why), "it fits (%s)", why);
+  const int mid = chart_band_x(ui.selected, 7150000), edge = chart_band_x(ui.selected, 7084000);
+  CHECK(sim_pixel(mid, BAR_Y) == COLOR_GOOD && sim_pixel(mid, BAR_Y + 1) == COLOR_GOOD, "the bar under 7.15 MHz");
+  CHECK(sim_pixel(edge - 3, BAR_Y) == COLOR_BLACK && sim_pixel(CHART_LEFT + 1, BAR_Y) == COLOR_BLACK,
+        "nothing under the graph outside the span");
+  sweep_all(&ui, 0.1f, 0.0f);  // SWR 1.22 everywhere
+  s = starting_2_to_1(&ui);
+  CHECK(s && strcmp(s->text, "2:1 whole band") == 0, "under 2 across the band: whole band (got %s)", s ? s->text : "nothing");
+  CHECK(sim_pixel(CHART_LEFT, BAR_Y) == COLOR_GOOD && sim_pixel(CHART_RIGHT, BAR_Y) == COLOR_GOOD, "the bar edge to edge");
+  sweep_all(&ui, 0.5f, 0.0f);  // SWR 3
+  CHECK(!starting_2_to_1(&ui) && sim_pixel_count_in(CHART_LEFT, BAR_Y, CHART_RIGHT - CHART_LEFT + 1, 2, COLOR_GOOD) == 0,
+        "over 2 everywhere: no words, no bar");
+  sweep_dip(&ui, 50);
+  controls_event(&ui, jog(UI_PRESS));
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));  // the Smith chart
+  CHECK(ui.smith && !starting_2_to_1(&ui) && sim_pixel(mid, BAR_Y) != COLOR_GOOD, "the Smith chart: neither");
+  // A Home chart: the same words; a long range's labels leave no room for them, but the bar stays.
+  ui_state_t home;
+  controls_init(&home, &ops);
+  home.screen = SCREEN_SWEEP;
+  home.sweep = (sweep_t){.start = 7000000, .stop = 7300000, .step = 1};
+  sweep_dip(&home, 50);  // 3000 Hz a point: 18 x 3000 = 54 kHz
+  s = starting_2_to_1(&home);
+  CHECK(s && strcmp(s->text, "2:1 54 kHz") == 0, "Home chart: \"2:1 54 kHz\" (got %s)", s ? s->text : "nothing");
+  home.sweep = (sweep_t){.start = 1240001000, .stop = 1300001000, .step = 1};
+  sweep_dip(&home, 50);
+  CHECK(!starting_2_to_1(&home) && sim_check(why, sizeof why), "long labels: no words (%s)", why);
+  CHECK(sim_pixel((CHART_LEFT + CHART_RIGHT) / 2, BAR_Y) == COLOR_GOOD, "but the bar (mid-range, under the dip)");
+}
+
+// SWR 1.0 at point `at`, 1.5 elsewhere: the cursor's square there reaches below the graph, onto the 2:1 bar.
+static void sweep_flat_at(ui_state_t *ui, unsigned at) {
+  static float g[101][2];
+  for (unsigned i = 0; i < 101; i++) { g[i][0] = i == at ? 0.0f : 0.2f; g[i][1] = 0; }
+  controls_sweep(ui, (const float (*)[2])g, 101);
+}
+
 // Each sweep erases the old trace and draws the new one: no clearing the screen, and the result is exactly
 // a full redraw.
 static void updates_end_up_as_a_full_redraw(void) {
@@ -638,13 +701,15 @@ static void updates_end_up_as_a_full_redraw(void) {
     draw_chart_view(&before, &before);
     CHECK(pixels_changed() == 0, "%s: the same sweep again changes nothing", smith ? "Smith" : "SWR");
     CHECK(sim_text_count() == 0 && texts > 0, "%s: and draws no text", smith ? "Smith" : "SWR");
-    for (int step = 0; step < 6; step++) {
+    for (int step = 0; step < 8; step++) {
       if (step == 0) sweep_v(&ui, 20);
       if (step == 1) controls_event(&ui, jog(UI_RIGHT));  // the cursor moves
       if (step == 2) sweep_all(&ui, NAN, NAN);
       if (step == 3) sweep_all(&ui, 1, 0);
       if (step == 4) sweep_v(&ui, 90);
-      if (step == 5) controls_event(&ui, jog(UI_PRESS));  // the focus moves to Back
+      if (step == 5) sweep_flat_at(&ui, ui.tune.cursor);  // SWR 1.0 under the cursor: its square on the bar
+      if (step == 6) controls_event(&ui, jog(UI_RIGHT));  // and off it again
+      if (step == 7) controls_event(&ui, jog(UI_PRESS));  // the focus moves to Back
       chart_view(&ui, &now);
       draw_chart_view(&before, &now);
       keep_pixels();
@@ -690,6 +755,7 @@ int main(void) {
   the_trace_is_drawn_where_it_belongs();
   a_restricted_band_gets_one_line();
   the_graph_spans_the_band();
+  the_2_to_1_bandwidth();
   updates_end_up_as_a_full_redraw();
   the_update_call_matches_a_full_redraw();
   if (failures) { printf("FAILED\n"); return 1; }

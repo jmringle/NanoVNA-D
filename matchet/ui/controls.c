@@ -29,8 +29,14 @@ static const char *const home_labels[] = {"Bands", "Check all bands", "Test tran
 static const char *const check_menu_labels[] = {"HF bands", "VHF/UHF", "Back"};
 #define CHECK_MENU_BACK 2
 
+static const char *const settings_labels[] = {"Touch calibration", "Firmware update", "Back"};
+
 static bool can_tune(const ui_state_t *ui);
-static unsigned home_count(const ui_state_t *ui) { return can_tune(ui) ? 6 : 1; }
+static bool has_settings(const ui_state_t *ui) { return ui->ops && (ui->ops->touch_cal || ui->ops->dfu); }
+// Home's buttons: Bands, the tools when there are sweeps, then Settings when there's anything in it.
+static unsigned home_tools(const ui_state_t *ui) { return can_tune(ui) ? 6 : 1; }
+static unsigned home_count(const ui_state_t *ui) { return home_tools(ui) + has_settings(ui); }
+static unsigned home_settings(const ui_state_t *ui) { return home_tools(ui); }  // its place, when it's there
 static void go_home(ui_state_t *ui, unsigned focus) { ui->screen = SCREEN_HOME; ui->focus = focus; }
 
 static void start_check(ui_state_t *ui, unsigned set);
@@ -49,10 +55,39 @@ static bool on_menu(ui_state_t *ui, ui_event_t e, unsigned count) {
 static void on_home(ui_state_t *ui, ui_event_t e) {
   if (ui->focus >= home_count(ui)) ui->focus = HOME_BANDS;
   if (!on_menu(ui, e, home_count(ui))) return;
-  if (ui->focus == HOME_BANDS) { ui->screen = SCREEN_PRESETS; ui->list_back = false; }
+  if (ui->focus == home_settings(ui)) { ui->screen = SCREEN_SETTINGS; ui->focus = 0; }
+  else if (ui->focus == HOME_BANDS) { ui->screen = SCREEN_PRESETS; ui->list_back = false; }
   else if (ui->focus == HOME_CHECK) { ui->screen = SCREEN_CHECK_MENU; ui->focus = 0; }
   else if (ui->focus >= HOME_SWR) { ui->smith = ui->focus == HOME_SMITH; ui->screen = SCREEN_SWEEP_SETUP; ui->focus = SWEEP_START; }
   else { ui->screen = ui->focus == HOME_CABLE ? SCREEN_CABLE_SETUP : SCREEN_TRANSFORMER_SETUP; ui->focus = SETUP_FOCUS_FIRST; }
+}
+
+// Settings: Touch calibration and Firmware update when the firmware gives them, then Back. ui->focus is
+// the place among the buttons shown; `ids` says which each is (SETTINGS_).
+enum { SETTINGS_TOUCH, SETTINGS_DFU, SETTINGS_BACK };
+static unsigned settings_buttons(const ui_state_t *ui, unsigned *ids, const char **labels) {
+  unsigned n = 0;
+  if (ui->ops->touch_cal) ids[n++] = SETTINGS_TOUCH;
+  if (ui->ops->dfu) ids[n++] = SETTINGS_DFU;
+  ids[n++] = SETTINGS_BACK;
+  for (unsigned i = 0; labels && i < n; i++) labels[i] = settings_labels[ids[i]];
+  return n;
+}
+static void on_settings(ui_state_t *ui, ui_event_t e) {
+  unsigned ids[3];
+  const unsigned n = settings_buttons(ui, ids, NULL);
+  if (!on_menu(ui, e, n)) return;
+  if (ids[ui->focus] == SETTINGS_TOUCH) ui->ops->touch_cal();  // the firmware redraws after it
+  else if (ids[ui->focus] == SETTINGS_DFU) { ui->screen = SCREEN_DFU_ASK; ui->focus = 0; }
+  else go_home(ui, home_settings(ui));
+}
+
+// The firmware update question: Back (focused) or Enter; only Enter goes on.
+static void on_dfu_ask(ui_state_t *ui, ui_event_t e) {
+  if (!on_menu(ui, e, 2)) return;
+  if (ui->focus == 1) ui->ops->dfu();
+  ui->screen = SCREEN_SETTINGS;  // after Back (on the NanoVNA, Enter doesn't return): on Firmware update
+  ui->focus = ui->ops->touch_cal ? 1 : 0;
 }
 
 static void on_check_menu(ui_state_t *ui, ui_event_t e) {
@@ -473,6 +508,8 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
   switch (ui->screen) {
     case SCREEN_HOME:          on_home(ui, e); break;
     case SCREEN_CHECK_MENU:    on_check_menu(ui, e); break;
+    case SCREEN_SETTINGS:      on_settings(ui, e); break;
+    case SCREEN_DFU_ASK:       on_dfu_ask(ui, e); break;
     case SCREEN_PRESETS:       on_list(ui, e); break;
     case SCREEN_PRESET_DETAIL: on_detail(ui, e); break;
     case SCREEN_CAL_RANGE:     on_range(ui, e); break;
@@ -492,7 +529,13 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
 
 void controls_draw(const ui_state_t *ui) {
   switch (ui->screen) {
-    case SCREEN_HOME:          draw_menu("Matchet", home_labels, home_count(ui), ui->focus); draw_battery(ui->battery_mv); break;
+    case SCREEN_HOME:          { const char *labels[7];
+                                 for (unsigned i = 0; i < home_tools(ui); i++) labels[i] = home_labels[i];
+                                 labels[home_settings(ui)] = "Settings";
+                                 draw_menu("Matchet", labels, home_count(ui), ui->focus); draw_battery(ui->battery_mv); } break;
+    case SCREEN_SETTINGS:      { unsigned ids[3]; const char *labels[3];
+                                 draw_menu("Settings", labels, settings_buttons(ui, ids, labels), ui->focus); } break;
+    case SCREEN_DFU_ASK:       draw_dfu_ask(ui->focus); break;
     case SCREEN_CHECK_MENU:    draw_menu("Check all bands", check_menu_labels, CHECK_MENU_BACK + 1, ui->focus); break;
     case SCREEN_PRESETS:       { const preset_list_t list = {.selected = ui->selected, .back = ui->list_back};
                                  draw_preset_list(&list); } break;

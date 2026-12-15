@@ -49,7 +49,10 @@
 // Add RTC backup registers support
 #define __USE_BACKUP__
 // Add SD card support, req enable RTC (additional settings for file system see FatFS lib ffconf.h)
+// Matchet's build leaves it out to free program space, unless built with MATCHET_SD=1 (Makefile).
+#if !defined(MATCHET_UI) || defined(MATCHET_SD)
 #define __USE_SD_CARD__
+#endif
 // Use unique serial string for USB
 #define __USB_UID__
 // If enabled serial in halconf.h, possible enable serial console control

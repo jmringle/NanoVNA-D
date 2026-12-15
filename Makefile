@@ -167,6 +167,10 @@ ifeq ($(MATCHET_UI),1)
           matchet/firmware/shim.c matchet/firmware/input.c matchet/firmware/gfx_lcd.c \
           matchet/ui/gfx.c matchet/ui/font_body.c matchet/ui/screens.c matchet/ui/controls.c matchet/ui/cal_ranges.c matchet/ui/tune.c matchet/ui/check.c matchet/ui/transformer.c matchet/ui/cable.c matchet/ui/sweep.c matchet/ui/jog.c matchet/ui/font_big.c \
           matchet/tables.c matchet/restricted.c
+  # The SD card (FatFs) only with MATCHET_SD=1: without it, nanovna.h leaves out the card's code.
+  ifneq ($(MATCHET_SD),1)
+    CSRC := $(filter-out FatFs/%,$(CSRC))
+  endif
 endif
 
 # C++ sources that can be compiled in ARM or THUMB mode depending on the global
@@ -262,6 +266,9 @@ endif
 UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
 ifeq ($(MATCHET_UI),1)
   UDEFS += -DMATCHET_UI  # here: UDEFS is set above, after the sources
+  ifeq ($(MATCHET_SD),1)
+    UDEFS += -DMATCHET_SD
+  endif
 endif
 #Enable if install external 32.768kHz clock quartz on PC14 and PC15 pins on STM32 CPU and no VNA_AUTO_SELECT_RTC_SOURCE
 #UDEFS+= -DVNA_USE_LSE
