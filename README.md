@@ -11,7 +11,7 @@ NanoVNA - Very tiny handheld Vector Network Analyzer
 This is a fork of [DiSlord's NanoVNA-D](https://github.com/DiSlord/NanoVNA-D), modified by jmringle (2026). Its branch
 `matchet-1.2.46`, on NanoVNA-D v1.2.46, adds **Matchet**: screens for the 2.8" NanoVNA-H that explain what it measured in
 plain words (best SWR and which way to trim, every band at once, transformer and cable tests, any-range SWR and Smith
-charts), kept in the [`matchet/`](matchet) folder. It's the handheld half of the
+charts with the 2:1 bandwidth, a calibration wizard, settings), kept in the [`matchet/`](matchet) folder. It's the handheld half of the
 [Matchet app](https://github.com/jmringle/Radio/tree/main/matchet), which also installs it.
 
 What differs from NanoVNA-D v1.2.46 outside `matchet/`:
@@ -19,7 +19,9 @@ What differs from NanoVNA-D v1.2.46 outside `matchet/`:
 - **`Makefile`:** `MATCHET_UI=1` builds Matchet's screens in place of NanoVNA-D's (`ui.c`, `plot.c` and their fonts).
   Without it, the build is NanoVNA-D's own, with the fix below.
 - **`nanovna.h` and `Makefile`:** Matchet's build leaves out the SD card (FatFs, screenshots and firmware copies to
-  the card, `config.ini` at power-on, the `sd_*` USB commands) to free program space. `MATCHET_SD=1` puts it back.
+  the card, `config.ini` at power-on, the `sd_*` USB commands) to free program space. `MATCHET_SD=1` puts it back,
+  but since the calibration wizard (2026-12-15) that build no longer fits the 96 KB program area: the linker stops
+  and CI reports it as a warning.
 - **`NANOVNA_STM32_F072/adc_v1.c`:** a fix for a startup hang with newer compilers (GCC 13): the STM32F0's ADC can
   miss its first enable (the chip's ADEN erratum), so it's set again until the ADC says it's ready.
 
@@ -27,7 +29,7 @@ Building and testing Matchet:
 
 ```
 make TARGET=F072 MATCHET_UI=1 BUILDDIR=build-matchet   # build-matchet/H.bin, for the 2.8" NanoVNA-H only
-make TARGET=F072 MATCHET_UI=1 MATCHET_SD=1 BUILDDIR=build-matchet-sd   # the same with the SD card
+make TARGET=F072 MATCHET_UI=1 MATCHET_SD=1 BUILDDIR=build-matchet-sd   # with the SD card: doesn't fit at present
 make -C matchet test                                    # the screens' logic and drawing, on the PC
 make -C matchet sim                                     # every screen as a screenshot; fails on overlapping text
 ```
@@ -37,7 +39,19 @@ program area (so it never overwrites saved calibrations) and runs the PC tests. 
 as a download yet. Install a build with the Matchet app's Firmware tab, which backs up the NanoVNA first, or with
 `dfu-util` as below. To go back, install a NanoVNA-D release.
 
-The license is unchanged: GPL v3 or later, as each source file's header says (upstream has no separate license file).
+**License.** NanoVNA-D is free software under the GNU General Public License, version 3 or (at your option) any
+later version, as each of its source files says; `COPYING` is the license's text (GPLv3, added here: upstream has
+no license file). Matchet's own files in `matchet/` are Copyright (c) 2026 jmringle and under the same license,
+GPL v3 or later, except:
+
+- **The Atkinson Hyperlegible font** (`matchet/fonts/*.ttf`, and the bitmaps generated from it,
+  `matchet/ui/font_body.c` and `font_big.c`): Copyright 2020 Braille Institute of America, Inc., under the SIL Open
+  Font License 1.1 (`matchet/fonts/OFL.txt`).
+- **Parts that keep their own licenses**, as their files say: ChibiOS (`ChibiOS/`) and FatFs (`FatFs/`).
+
+Matchet's input code (`matchet/firmware/input.c`) and the shim (`matchet/firmware/shim.c`) keep DiSlord's NanoVNA-D
+code from `ui.c` and `plot.c`, as their headers say. The Matchet app (MIT license) is a separate program: it talks to
+this firmware over USB and installs it, and doesn't contain it.
 
 # About
 

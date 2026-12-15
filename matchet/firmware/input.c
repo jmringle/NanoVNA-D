@@ -2,7 +2,7 @@
  * Matchet's input on the NanoVNA: the jog switch and the touch panel, feeding Matchet's controls.
  *
  * The drivers (buttons, software touch, the ADC watchdog that wakes on a press, touch calibration) are
- * NanoVNA-D's, from ui.c, by DiSlord and the NanoVNA authors (GPL-3.0), kept as they were except where marked.
+ * NanoVNA-D's, from ui.c, by DiSlord and the NanoVNA authors (GPL-3.0-or-later), kept as they were except where marked.
  * What changed: events go to controls_event (ui/ui.h) in place of NanoVNA-D's menus, touches are turned to
  * Matchet's portrait screen (firmware/lcd_map.h), and the flip-display mode is left out.
  */

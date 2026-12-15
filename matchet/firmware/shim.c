@@ -4,7 +4,7 @@
  *
  * Traces, markers and on-screen measurements aren't drawn: their USB commands still set their values (the
  * trace table keeps its names and default positions), there's just nothing on the screen for them.
- * trace_info_list's names, positions and scales and apply_VNA_mode are NanoVNA-D's (DiSlord, GPL-3.0).
+ * trace_info_list's names, positions and scales and apply_VNA_mode are NanoVNA-D's (DiSlord, GPL-3.0-or-later).
  */
 #include "ch.h"
 #include "hal.h"
