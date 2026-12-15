@@ -13,6 +13,7 @@
 #include "../ui/gfx.h"
 #include "../ui/screens.h"
 #include "../ui/sweep.h"
+#include "../ui/jog.h"
 #include "../ui/ui.h"
 #include "lcd_map.h"
 #include "../tables.h"
@@ -309,8 +310,43 @@ void ui_enter_dfu(void) {
 }
 #endif
 
+// Holding the lever tilted repeats the step (ui/jog.h). The lever interrupts only as it goes over, and with
+// nothing sweeping the loop sleeps until an interrupt: while it's held, this timer wakes it every 20 ms.
+// It runs in the timer's interrupt. This ChibiOS releases the kernel lock before calling it (chvt.h,
+// chVTDoTickI), so it takes the lock to set itself again. It only asks, as the lever's own interrupt does.
+#define LEVER (BUTTON_UP | BUTTON_DOWN)
+#define HOLD_POLL MS2ST(20)
+static virtual_timer_t hold_timer;
+static void hold_tick(void *p) {
+  (void)p;
+  if (!(READ_BUTTONS() & LEVER)) return;  // let go: no more
+  operation_requested |= OP_LEVER;
+  chSysLockFromISR();
+  chVTSetI(&hold_timer, HOLD_POLL, hold_tick, NULL);
+  chSysUnlockFromISR();
+}
+
+static uint16_t held_lever;       // the lever's way while it's held (BUTTON_UP or _DOWN), 0 once let go
+static systime_t held_since, last_repeat;
+static bool repeated;
+// Ticks to ms without ChibiOS's ST2MS, which overflows past ~43 s at 100 kHz.
+static uint32_t ticks_ms(systime_t ticks) { return (uint32_t)ticks / (CH_CFG_ST_FREQUENCY / 1000); }
+
 static void process_jog(void) {
   uint16_t status = btn_check();
+  const systime_t now = chVTGetSystemTimeX();
+  const uint16_t lever = READ_BUTTONS() & LEVER;
+  if (status & (EVT_UP | EVT_DOWN)) {  // tilted (again, or the other way): the hold starts over
+    held_since = now;
+    repeated = false;
+    chVTSet(&hold_timer, HOLD_POLL, hold_tick, NULL);
+  } else if (lever && lever == held_lever &&
+             jog_repeat_due(ticks_ms(now - held_since), ticks_ms(now - last_repeat), repeated)) {
+    status |= lever & BUTTON_UP ? EVT_UP : EVT_DOWN;
+    last_repeat = now;
+    repeated = true;
+  }
+  held_lever = lever == BUTTON_UP || lever == BUTTON_DOWN ? lever : 0;  // both ways at once: neither
   // TODO(unit): which way the lever goes once the screen is portrait. Down (lever 1) is previous, as in NanoVNA-D.
   if (status & EVT_DOWN)                controls_event(&state, (ui_event_t){.kind = UI_LEFT});
   if (status & EVT_UP)                  controls_event(&state, (ui_event_t){.kind = UI_RIGHT});
@@ -405,6 +441,7 @@ void ui_init(void) {
 #ifdef  __LCD_BRIGHTNESS__
   lcd_setBrightness(config._brightness);
 #endif
+  chVTObjectInit(&hold_timer);
   controls_init(&state, &ops);
   redraw = true;
 }
