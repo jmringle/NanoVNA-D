@@ -1,4 +1,5 @@
 /* Matchet's screens. */
+#include <limits.h>
 #include <string.h>
 #include "screens.h"
 #include "gfx.h"
@@ -616,10 +617,11 @@ int chart_band_x(unsigned preset, uint32_t hz) {
 // The scale's labeled steps below its top, each with a grid line: a quarter of the scale apart (30 px,
 // room for the 21 px labels), at round values (UI review 2026-12-15: two labels were too few).
 #define SCALE_STEPS 4
-typedef struct { uint8_t top; uint8_t tenths[SCALE_STEPS]; } scale_steps_t;
+// `between`: a line every this many tenths too, unlabeled (user 2026-12-15: more granular under 10).
+typedef struct { uint8_t top; uint8_t tenths[SCALE_STEPS]; uint8_t between; } scale_steps_t;
 static const scale_steps_t *scale_steps(unsigned top) {
   static const scale_steps_t steps[] = {
-    {3, {15, 20, 25}}, {5, {20, 30, 40}}, {10, {20, 40, 60, 80}}, {25, {50, 100, 150, 200}}};
+    {3, {15, 20, 25}, 0}, {5, {20, 30, 40}, 5}, {10, {20, 40, 60, 80}, 10}};
   for (unsigned i = 0; i < sizeof steps / sizeof *steps; i++)
     if (steps[i].top == top) return &steps[i];
   return NULL;
@@ -689,6 +691,8 @@ static void chart_grid(const chart_view_t *v, bool zones) {
   for (unsigned j = 0; steps && j < SCALE_STEPS && steps->tenths[j]; j++)
     gfx_line(CHART_LEFT, chart_swr_y(steps->tenths[j] / 10.0f, v->top), CHART_RIGHT,
              chart_swr_y(steps->tenths[j] / 10.0f, v->top), grid);
+  for (unsigned t = 10u + (steps ? steps->between : 0); steps && steps->between && t < v->top * 10u; t += steps->between)
+    gfx_line(CHART_LEFT, chart_swr_y(t / 10.0f, v->top), CHART_RIGHT, chart_swr_y(t / 10.0f, v->top), grid);
   gfx_line(CHART_LEFT, CHART_TOP, CHART_LEFT, CHART_BOTTOM, band);  // the band's edges: the graph's sides
   gfx_line(CHART_RIGHT, CHART_TOP, CHART_RIGHT, CHART_BOTTOM, band);
   gfx_line(CHART_LEFT, CHART_BOTTOM + 1, CHART_RIGHT, CHART_BOTTOM + 1, grid);  // the floor: SWR 1 sits on it
@@ -961,27 +965,34 @@ void draw_chart_view(const chart_view_t *before, const chart_view_t *now) {
     gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
     chart_labels(now);
   }
+  // Erase every old line first, then draw the new ones: a line drawn first could lie where another's old
+  // text is erased (found 2026-12-15: a wider big value under the old advice's place lost part of a digit).
+  // A line in the same place and style keeps the letters it starts with (each letter stays in its own
+  // width, no kerning), so the cursor's line doesn't blink as it moves; it's redone from the first change.
+  unsigned same[CHART_SLOTS];
+  for (int i = 0; i < CHART_SLOTS; i++) {
+    const tune_slot_t *n = &now->slot[i], *b = before ? &before->slot[i] : NULL;
+    same[i] = 0;
+    if (!b) continue;
+    if (b->x == n->x && b->y == n->y && b->color == n->color && b->font == n->font) {
+      while (b->text[same[i]] && b->text[same[i]] == n->text[same[i]]) same[i]++;
+      if (!b->text[same[i]] && !n->text[same[i]]) { same[i] = UINT_MAX; continue; }  // unchanged
+      char start[sizeof n->text];
+      memcpy(start, n->text, same[i]);
+      start[same[i]] = 0;
+      gfx_fill(n->x + gfx_text_width(start, n->font), b->y, gfx_text_width(b->text + same[i], b->font),
+               b->font->height, COLOR_BLACK);
+    } else if (b->text[0]) {
+      gfx_fill(b->x, b->y, gfx_text_width(b->text, b->font), b->font->height, COLOR_BLACK);
+    }
+  }
   for (int i = 0; i < CHART_SLOTS; i++) {
     const tune_slot_t *n = &now->slot[i];
-    if (before) {
-      const tune_slot_t *b = &before->slot[i];
-      if (b->x == n->x && b->y == n->y && b->color == n->color && b->font == n->font) {
-        // The same line changed (the cursor's, as it moves): leave the letters it starts with alone (each
-        // letter stays in its own width, no kerning), so they don't blink; redo it from the first change.
-        unsigned same = 0;
-        while (b->text[same] && b->text[same] == n->text[same]) same++;
-        if (!b->text[same] && !n->text[same]) continue;  // unchanged
-        char start[sizeof n->text];
-        memcpy(start, n->text, same);
-        start[same] = 0;
-        const int x = n->x + gfx_text_width(start, n->font);
-        gfx_fill(x, b->y, gfx_text_width(b->text + same, b->font), b->font->height, COLOR_BLACK);
-        gfx_text(x, n->y, n->text + same, n->font, n->color);
-        continue;
-      }
-      if (b->text[0]) gfx_fill(b->x, b->y, gfx_text_width(b->text, b->font), b->font->height, COLOR_BLACK);
-    }
-    if (n->text[0]) gfx_text(n->x, n->y, n->text, n->font, n->color);
+    if (same[i] == UINT_MAX || !n->text[0]) continue;
+    char start[sizeof n->text];
+    memcpy(start, n->text, same[i]);
+    start[same[i]] = 0;
+    gfx_text(n->x + gfx_text_width(start, n->font), n->y, n->text + same[i], n->font, n->color);
   }
   if (!before || before->focus != now->focus || before->antenna != now->antenna) chart_buttons(now);
   // The 2:1 bar, when it moved. It can cover the cursor's square (at SWR 1): then the trace is drawn again.

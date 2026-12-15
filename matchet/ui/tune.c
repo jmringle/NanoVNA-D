@@ -34,14 +34,14 @@ unsigned tune_nearest(uint32_t start, uint32_t stop, unsigned count, uint32_t hz
 }
 
 unsigned tune_scale(unsigned now, float high) {
-  static const unsigned steps[] = {3, 5, 10, 25};
-  if (high < 1.0f) return now ? now : 25;  // TUNE_NO_READING
-  unsigned need = 25;
-  for (unsigned i = 0; i < 4; i++)
+  static const unsigned steps[] = {3, 5, 10};  // no higher: over 10 hardly matters (user 2026-12-15); it clips
+  if (high < 1.0f) return now ? now : 10;  // TUNE_NO_READING
+  unsigned need = 10;
+  for (unsigned i = 0; i < 3; i++)
     if (high <= (float)steps[i]) { need = steps[i]; break; }
   if (need >= now) return need;
   unsigned below = 3;  // the step under now
-  for (unsigned i = 1; i < 4; i++)
+  for (unsigned i = 1; i < 3; i++)
     if (steps[i] == now) below = steps[i - 1];
   return high < 0.8f * (float)below ? need : now;
 }

@@ -61,7 +61,9 @@ typedef struct {
   float gamma[TUNE_POINTS][2];  // the last finished sweep: S11 (re, im) per point, start to stop
   unsigned count;          // its points; 0 before the first
   unsigned cursor;         // the point under the cursor
-  unsigned top;            // Charts: the SWR scale's top (3, 5, 10 or 25; 0 before the first sweep)
+  unsigned top;            // Charts: the SWR scale's top (3, 5 or 10; 0 before the first sweep)
+  bool over;               // Charts: the last sweep went over the top (nothing attached): the next goes
+                           // straight to its own scale, not held at 10 against flicker
 } tune_t;
 
 // Antenna Check: a set of bands swept one after another, each summed up as it finishes.

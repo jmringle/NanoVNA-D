@@ -151,6 +151,7 @@ static void start_sweeping(ui_state_t *ui, screen_t screen, bool smith) {
   ui->smith = smith;
   ui->tune.count = 0;
   ui->tune.top = 0;
+  ui->tune.over = false;
   ui->tune.cursor = 0;
   ui->ops->tune(p->start, p->stop);
 }
@@ -398,6 +399,7 @@ static void on_sweep_setup(ui_state_t *ui, ui_event_t e) {
     ui->focus = CHART_FOCUS_CURSOR;
     ui->tune.count = 0;
     ui->tune.top = 0;
+    ui->tune.over = false;
     ui->tune.cursor = 0;
     ui->ops->tune(ui->sweep.start, ui->sweep.stop);
   }
@@ -463,7 +465,8 @@ void controls_sweep(ui_state_t *ui, const float (*gamma)[2], unsigned count) {
     const float swr = tune_swr(ui->tune.gamma[i]);
     if (hz >= from && hz <= to && swr > high) high = swr;
   }
-  ui->tune.top = tune_scale(ui->tune.top, high);
+  ui->tune.top = tune_scale(ui->tune.over ? 0 : ui->tune.top, high);
+  if (high >= 1.0f) ui->tune.over = high > 10.0f;  // no reading changes nothing, as for the scale
 }
 
 static void on_range(ui_state_t *ui, ui_event_t e) {

@@ -88,7 +88,7 @@ static void the_mapping(void) {
   CHECK(chart_swr_y(5.0f, 5) == CHART_TOP, "SWR 5 at the top of a 5 scale: %d", chart_swr_y(5.0f, 5));
   CHECK(chart_swr_y(3.0f, 5) == (CHART_TOP + CHART_BOTTOM) / 2, "SWR 3 halfway: %d", chart_swr_y(3.0f, 5));
   CHECK(chart_swr_y(10.0f, 10) == CHART_TOP && chart_swr_y(2.0f, 3) == (CHART_TOP + CHART_BOTTOM) / 2, "other scales");
-  CHECK(chart_swr_y(40.0f, 25) == CHART_TOP && chart_swr_y(TUNE_OFF_SCALE, 3) == CHART_TOP, "higher: clipped at the top");
+  CHECK(chart_swr_y(40.0f, 10) == CHART_TOP && chart_swr_y(TUNE_OFF_SCALE, 3) == CHART_TOP, "higher: clipped at the top");
   CHECK(chart_swr_y(TUNE_NO_READING, 5) < 0, "no reading: no point");
   const unsigned m40 = preset_index("40m");
   CHECK(chart_band_x(m40, 7000000) == CHART_LEFT && chart_band_x(m40, 7300000) == CHART_RIGHT, "the band across, edge to edge");
@@ -114,17 +114,17 @@ static void the_mapping(void) {
   CHECK(!chart_smith_point(bad, &x, &y), "not a number: no point");
 }
 
-// The scale's top: the smallest of 3, 5, 10 and 25 that holds the highest SWR in the band (beyond the band
-// may clip). Up at once; down only when the reading is clearly below the next step down (under 80% of
+// The scale's top: the smallest of 3, 5 and 10 that holds the highest SWR in the band, 10 at most (user
+// 2026-12-15: over 10 is irrelevant; higher clips along the top, and beyond the band may clip). Up at once; down only when the reading is clearly below the next step down (under 80% of
 // it), so a reading on a boundary doesn't make the chart jump back and forth.
 static void the_scale_fits_the_band(void) {
   struct { unsigned now; float high; unsigned want; } c[] = {
-    {0, 1.9f, 3}, {0, 3.0f, 3}, {0, 3.01f, 5}, {0, 8.5f, 10}, {0, 24.0f, 25}, {0, TUNE_OFF_SCALE, 25},
-    {0, TUNE_NO_READING, 25}, {10, TUNE_NO_READING, 10},  // no reading: keep the scale (25 before one)
+    {0, 1.9f, 3}, {0, 3.0f, 3}, {0, 3.01f, 5}, {0, 8.5f, 10}, {0, 24.0f, 10}, {0, TUNE_OFF_SCALE, 10},
+    {0, TUNE_NO_READING, 10}, {5, TUNE_NO_READING, 5},  // no reading: keep the scale (10 before one)
     {3, 3.2f, 5},    // up at once
     {10, 4.9f, 10},  // 4.9: not under 4 (80% of 5): stays
     {10, 3.5f, 5},   // under 4: down
-    {25, 1.2f, 3},   // a long way down: straight there
+    {10, 1.2f, 3},   // a long way down: straight there
     {5, 2.5f, 5},    // 2.5: not under 2.4 (80% of 3): stays
   };
   for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++)
@@ -248,12 +248,12 @@ static const float duck[101][2] = {
   {-0.588309248f, -0.153961040f},
 };
 
-// The bug found on the NanoVNA: with nothing attached the scale went to 25, then with the duck (highest in
+// The bug found on the NanoVNA: with nothing attached the scale went to its top (then 25), then with the duck (highest in
 // the band 4.73) it never came down, as the firmware's -ffast-math dropped a NaN check (fast-math-test).
 static void the_scale_comes_down_with_a_real_duck(void) {
   ui_state_t ui = charting("2m");
   sweep_all(&ui, 1, 0);
-  CHECK(ui.tune.top == 25, "nothing attached: 25");
+  CHECK(ui.tune.top == 10, "nothing attached: 10, the tallest");
   controls_sweep(&ui, duck, 101);
   CHECK(ui.tune.top == 5, "the duck, 4.73 at most in the band: 5, not %u", ui.tune.top);
 }
@@ -562,7 +562,7 @@ static void the_trace_is_drawn_where_it_belongs(void) {
   sim_clear();
   controls_draw(&ui);
   CHECK(white_in_rows(CHART_TOP, CHART_TOP) > (unsigned)(CHART_RIGHT - CHART_LEFT) * 9 / 10, "off the scale: along the top");
-  CHECK(ui.tune.top == 25 && sim_pixel(x, chart_swr_y(8.0f, 25)) == COLOR_ZONE_POOR, "SWR 8 on a 25 scale: the poor zone");
+  CHECK(ui.tune.top == 10 && sim_pixel(x, chart_swr_y(7.5f, 10)) == COLOR_ZONE_POOR, "nothing attached: the 10 scale, SWR 7.5 poor (between lines)");
 }
 
 // The graph is the band: the sweep's margins aren't drawn, and the trace runs right to its sides.
@@ -615,7 +615,7 @@ static void the_advice_fits_beside_a_high_swr(void) {
 // UI review 2026-12-15: the scale labeled at every step that fits, a grid line at each.
 static void the_scale_is_labeled_at_every_step(void) {
   static const struct { float swr; unsigned top; const char *want; } c[] = {
-    {2.5f, 3, "1.5 2 2.5 3"}, {4.0f, 5, "2 3 4 5"}, {8.0f, 10, "2 4 6 8 10"}, {20.0f, 25, "5 10 15 20 25"}};
+    {2.5f, 3, "1.5 2 2.5 3"}, {4.0f, 5, "2 3 4 5"}, {8.0f, 10, "2 4 6 8 10"}, {20.0f, 10, "2 4 6 8 10"}};  // over 10: the 10 scale
   for (unsigned i = 0; i < sizeof c / sizeof *c; i++) {
     ui_state_t ui = charting("40m");
     sweep_all(&ui, (c[i].swr - 1.0f) / (c[i].swr + 1.0f), 0);
@@ -633,6 +633,26 @@ static void the_scale_is_labeled_at_every_step(void) {
     const bool fits = sim_check(why, sizeof why);
     CHECK(ui.tune.top == c[i].top && strcmp(got, c[i].want) == 0 && fits,
           "scale %u: \"%s\", want \"%s\" (%s)", ui.tune.top, got, c[i].want, why);
+  }
+}
+
+// User 2026-12-15 "more granular under 10": unlabeled lines between the labels, a whole step apart on the
+// 10 scale and half a step on the 5 (labels at every whole step don't fit: 21 px tall, 13.6 px apart).
+static void the_scale_has_lines_between_its_labels(void) {
+  static const struct { float swr; unsigned top; float lines[4]; } c[] = {
+    {8.0f, 10, {3, 5, 7, 9}}, {4.0f, 5, {1.5f, 2.5f, 3.5f, 4.5f}}};
+  for (unsigned i = 0; i < sizeof c / sizeof *c; i++) {
+    ui_state_t ui = charting("40m");
+    sweep_all(&ui, (c[i].swr - 1.0f) / (c[i].swr + 1.0f), 0);
+    sim_clear();
+    controls_draw(&ui);
+    for (int j = 0; j < 4; j++) {
+      const int y = chart_swr_y(c[i].lines[j], c[i].top);
+      unsigned lit = 0;  // the line across the graph (the trace crosses at one place at most)
+      for (int x = CHART_LEFT + 1; x < CHART_RIGHT; x++) lit += sim_pixel(x, y) == COLOR_BUTTON;
+      CHECK(ui.tune.top == c[i].top && lit > (unsigned)(CHART_RIGHT - CHART_LEFT) * 3 / 4,
+            "scale %u: a line at %g (%u px)", c[i].top, (double)c[i].lines[j], lit);
+    }
   }
 }
 
@@ -786,6 +806,7 @@ int main(void) {
   the_scale_fits_the_band();
   the_scale_comes_down_with_a_real_duck();
   the_scale_is_labeled_at_every_step();
+  the_scale_has_lines_between_its_labels();
   the_advice_fits_beside_a_high_swr();
   chart_opens_from_a_preset_and_sweeps_its_range();
   each_chart_has_its_own_button();

@@ -19,8 +19,8 @@ unsigned tune_nearest(uint32_t start, uint32_t stop, unsigned count, uint32_t hz
 #define TUNE_OFF_SCALE 1.0e9f
 bool tune_gamma_ok(const float gamma[2]);  // both parts finite: not NaN, not infinite
 
-// The SWR graph's top: the smallest of 3, 5, 10, 25 holding `high` (the band's highest SWR; no reading:
-// keep the scale, or 25 before there is one). Up at once; down only under 80% of the next step down, so a reading on a boundary doesn't jump.
+// The SWR graph's top: the smallest of 3, 5, 10 holding `high`, 10 at most (the band's highest SWR; no
+// reading: keep the scale, or 10 before there is one). Up at once; down only under 80% of the next step down, so a reading on a boundary doesn't jump.
 unsigned tune_scale(unsigned now, float high);
 float tune_swr(const float gamma[2]);  // TUNE_OFF_SCALE for |gamma| 1 or more; TUNE_NO_READING for a bad one
 dip_t tune_dip(const float (*gamma)[2], unsigned count);  // the lowest SWR that's a reading (no reading: skipped)
