@@ -371,6 +371,13 @@ void ui_process(void) {
   // after every sweep: a button no longer held is cleared (only cleared, so a new press can't be lost),
   // and while a finger is down the panel is read until it lifts.
   last_button &= READ_BUTTONS();
+  // Home's battery: NanoVNA-D's own reading (cached by it between measurements); redrawn only when what it
+  // shows changes, so its noise doesn't flicker.
+  if (state.screen == SCREEN_HOME) {
+    const int16_t mv = adc_vbat_read();
+    if (!battery_looks_same(mv, state.battery_mv)) redraw = true;
+    state.battery_mv = mv;
+  }
   if ((operation_requested&OP_TOUCH) || last_touch_status != EVT_TOUCH_NONE)
     process_touch();
 
@@ -443,7 +450,9 @@ void ui_init(void) {
 #endif
   chVTObjectInit(&hold_timer);
   controls_init(&state, &ops);
-  redraw = true;
+  draw_splash();  // Matchet's icon and name for a second at power-on (the first sweep waits: nothing's lost)
+  chThdSleepMilliseconds(1000);
+  redraw_all();
 }
 
 // After each sweep (main.c): redraw Matchet's screen when something changed it.

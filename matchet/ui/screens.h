@@ -144,6 +144,19 @@ int cable_button_at(int x, int y);  // CABLE_FOCUS_BACK or _SWITCH, or -1
 // was last drawn, never blanking the whole screen first (that flashes). Off: draw it whole. The list, Home's
 // and the check's menus and the setups take it; other screens always draw whole.
 void screens_keep(bool keep);
+
+// Home's battery (NanoVNA-D's plot.c levels): tenths of a volt as shown, -1 for no reading; and whether two
+// readings look the same on the screen (the firmware redraws only when they don't).
+int battery_tenths(int16_t mv);
+bool battery_looks_same(int16_t a, int16_t b);
+void draw_battery(int16_t mv);  // Home's title line
+
+// The power-on screen: Matchet's icon, drawn from its shapes (packaging/icon.svg, 824 px body to 160), and
+// its name.
+#define SPLASH_ICON_Y 60
+#define SPLASH_DOT_X 120  // the match: icon.svg's 512, 680
+#define SPLASH_DOT_Y 173
+void draw_splash(void);
 void format_mhz(char *out, size_t size, uint32_t hz);  // 6785500 is "6.7855", 108000000 is "108"
 
 void draw_message(const char *header, const char *text);  // either may be NULL; cut to fit the screen

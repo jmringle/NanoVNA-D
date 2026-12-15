@@ -22,7 +22,15 @@ static int failures = 0;
 
 static void fake_sweep(uint32_t a, uint32_t b) { (void)a; (void)b; }
 static void fake_stop(void) {}
-static const nanovna_ops_t ops = {.tune = fake_sweep, .stop = fake_stop};
+static unsigned next_verdict;  // the calibration answers in turn: reads like a SHORT, then measured
+static cal_verdict_t fake_measure(standard_t s, uint32_t a, uint32_t b) {
+  (void)s; (void)a; (void)b;
+  return next_verdict++ % 2 ? MEASURED : READS_LIKE_SHORT;
+}
+static bool fake_save(unsigned slot, uint32_t a, uint32_t b) { (void)slot; (void)a; (void)b; return true; }
+static void fake_cancel(void) {}
+static const nanovna_ops_t ops = {.tune = fake_sweep, .stop = fake_stop, .measure = fake_measure, .save = fake_save,
+                                  .cancel = fake_cancel};
 
 static color_t kept[SCREEN_H][SCREEN_W];
 // A cursor step's flash, in pixels that go away and come back: before this fix, erasing and redrawing the
@@ -78,6 +86,25 @@ static void menus_and_list(void) {
   controls_event(&ui, (ui_event_t){.kind = UI_PRESS});  // Bands: the list
   repeat(&ui, UI_RIGHT, PRESET_COUNT + 2, "list down");   // scrolls past the screen
   repeat(&ui, UI_LEFT, PRESET_COUNT + 2, "list up");
+}
+
+// A band's detail, the calibration ranges and a calibration step (criterion 5).
+static void band_and_calibration(void) {
+  ui_state_t ui;
+  controls_init(&ui, &ops);
+  controls_event(&ui, (ui_event_t){.kind = UI_PRESS});  // Bands
+  for (unsigned i = 0; i < 7; i++) controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
+  controls_event(&ui, (ui_event_t){.kind = UI_PRESS});  // 40m's detail
+  repeat(&ui, UI_RIGHT, 6, "detail's buttons down");
+  repeat(&ui, UI_LEFT, 6, "detail's buttons up");
+  repeat(&ui, UI_RIGHT, 4, "detail to Calibrate");
+  controls_event(&ui, (ui_event_t){.kind = UI_PRESS});  // the calibration ranges
+  repeat(&ui, UI_RIGHT, 6, "ranges down");
+  repeat(&ui, UI_LEFT, 6, "ranges up");
+  controls_event(&ui, (ui_event_t){.kind = UI_PRESS});  // a step
+  repeat(&ui, UI_RIGHT, 2, "step's buttons");
+  repeat(&ui, UI_LEFT, 2, "step's buttons back");
+  repeat(&ui, UI_PRESS, 3, "measuring: reads like, then the next step");
 }
 
 static void setups(void) {
@@ -156,6 +183,7 @@ static void chart_cursor(void) {
 
 int main(void) {
   menus_and_list();
+  band_and_calibration();
   setups();
   chart_cursor();
   if (failures) { printf("%d failed (%u steps)\n", failures, steps); return 1; }

@@ -9,6 +9,7 @@
 
 #include "../sim/sim.h"
 #include "../ui/ui.h"
+#include "../ui/screens.h"
 #include "../tables.h"
 
 static int failures = 0;
@@ -168,6 +169,63 @@ static void every_preset_can_be_reached_with_the_jog_alone(void) {
   }
 }
 
+// Battery and power-on (Battery and power-on criteria 1-3).
+static color_t text_color(const sim_text_t *t) {  // the first lit pixel of drawn text
+  for (int y = t->y; y < t->y + t->h; y++)
+    for (int x = t->x; x < t->x + t->w; x++)
+      if (sim_pixel(x, y) != COLOR_BLACK) return sim_pixel(x, y);
+  return COLOR_BLACK;
+}
+static bool any_volts(const ui_state_t *ui) {  // any text drawn ending " V"
+  sim_clear();
+  controls_draw(ui);
+  for (unsigned i = 0; i < sim_text_count(); i++) {
+    const size_t n = strlen(sim_texts()[i].text);
+    if (n >= 2 && strcmp(sim_texts()[i].text + n - 2, " V") == 0) return true;
+  }
+  return false;
+}
+static void battery_on_home(void) {
+  ui_state_t ui;
+  controls_init(&ui, &sweeps);
+  CHECK(!any_volts(&ui) && battery_tenths(ui.battery_mv) < 0, "not read yet: no battery shown");
+  ui.battery_mv = 3920;
+  const sim_text_t *t = (sim_clear(), controls_draw(&ui), drawn("3.9 V"));
+  CHECK(t && t->x + t->w <= SCREEN_W - 4 && t->y < 28, "3.92 V: '3.9 V' at the right of the title line");
+  CHECK(t && text_color(t) == COLOR_WHITE, "in white");
+  ui.battery_mv = 3290;
+  t = (sim_clear(), controls_draw(&ui), drawn("3.3 V"));
+  CHECK(t && text_color(t) == COLOR_POOR, "under 3.3 V (3.29): the warning color, though it rounds to 3.3");
+  ui.battery_mv = -1;
+  CHECK(!any_volts(&ui), "a unit that can't measure it: nothing, no guess");
+  CHECK(battery_tenths(3949) == 39 && battery_tenths(3950) == 40 && battery_tenths(-1) < 0 && battery_tenths(0) < 0,
+        "tenths, rounded; none for no reading");
+  CHECK(battery_looks_same(3921, 3938), "noise in the hundredths: no redraw");
+  CHECK(!battery_looks_same(3290, 3310), "crossing the warning, though both show 3.3: a redraw");
+  CHECK(!battery_looks_same(-1, 3900), "a first reading: a redraw");
+  ui.battery_mv = 4300;
+  controls_event(&ui, jog(UI_PRESS));  // Bands
+  CHECK(!any_volts(&ui), "only Home shows it");
+  char why[160];
+  ui_state_t home;
+  controls_init(&home, &sweeps);
+  for (int mv = 3000; mv <= 4400; mv += 100) {
+    home.battery_mv = (int16_t)mv;
+    sim_clear();
+    controls_draw(&home);
+    CHECK(sim_check(why, sizeof why), "%d mV: fits (%s)", mv, why);
+  }
+}
+static void power_on_screen(void) {
+  char why[160];
+  sim_clear();
+  draw_splash();
+  CHECK(sim_check(why, sizeof why), "the power-on screen fits (%s)", why);
+  CHECK(drawn("Matchet") != NULL, "it names Matchet");
+  CHECK(sim_pixel(SPLASH_DOT_X, SPLASH_DOT_Y) == COLOR_MATCH, "the orange match dot");
+  CHECK(sim_pixel(SCREEN_W / 2, SPLASH_ICON_Y + 4) != COLOR_BLACK, "the icon's body");
+}
+
 int main(void) {
   the_jog_moves_the_selection_and_stops_at_the_ends();
   press_opens_the_preset_and_press_again_comes_back();
@@ -176,6 +234,8 @@ int main(void) {
   home_is_a_column_of_buttons();
   the_list_goes_back_home();
   every_preset_can_be_reached_with_the_jog_alone();
+  battery_on_home();
+  power_on_screen();
   printf("%s\n", failures ? "FAILED" : "ok: controls tests");
   return failures ? 1 : 0;
 }

@@ -46,6 +46,12 @@ static bool part_changed(unsigned i, uint32_t sig) {
   return changed;
 }
 static void clear_screen(void) { if (!keep) gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK); }
+// A part that's a block of the screen from y to y + h: true if it's to be drawn (cleared first when kept).
+static bool block_changed(unsigned part, uint32_t sig, int y, int h) {
+  if (!part_changed(part, sig)) return false;
+  if (keep) gfx_fill(0, y, SCREEN_W, h, COLOR_BLACK);
+  return true;
+}
 // A screen's title, part 0.
 static void title(const char *text) {
   if (!part_changed(0, sig_text(SIG_START, text))) return;
@@ -109,6 +115,96 @@ int menu_button_at(unsigned count, int x, int y) {
   return i < count && (y - MENU_TOP) % menu_step(count) < menu_h(count) ? (int)i : -1;
 }
 
+// Home's battery, at the right of the title line: NanoVNA-D's levels (plot.c): empty at 3.2 V, full at 4.1 V
+// in 9 steps, the warning under 3.3 V. Part PARTS - 1 (Home's buttons are 1-6).
+#define BATTERY_BOTTOM_MV 3200
+#define BATTERY_TOP_MV 4100
+#define BATTERY_WARNING_MV 3300
+int battery_tenths(int16_t mv) { return mv <= 0 ? -1 : (mv + 50) / 100; }
+static uint32_t battery_sig(int16_t mv) { return sig_num(sig_num(SIG_START, (uint32_t)battery_tenths(mv)), mv > 0 && mv < BATTERY_WARNING_MV); }
+bool battery_looks_same(int16_t a, int16_t b) { return battery_sig(a) == battery_sig(b); }
+
+static void put_uint(char **p, char *end, uint32_t v, int digits);
+void draw_battery(int16_t mv) {
+  const int y = 4, h = 13, icon_w = 22;
+  if (!part_changed(PARTS - 1, battery_sig(mv))) return;
+  if (keep) gfx_fill(SCREEN_W / 2, 0, SCREEN_W / 2, TITLE_H, COLOR_BLACK);
+  const int tenths = battery_tenths(mv);
+  if (tenths < 0) return;  // can't be measured on this unit: nothing, no guess
+  char text[12], *p = text, *end = text + sizeof text;
+  put_uint(&p, end, (uint32_t)tenths / 10, 1);
+  *p++ = '.';
+  put_uint(&p, end, (uint32_t)tenths % 10, 1);
+  *p = 0;
+  {  // " V"
+    const char *v = " V";
+    while (*v && p < end - 1) *p++ = *v++;
+    *p = 0;
+  }
+  const color_t color = mv < BATTERY_WARNING_MV ? COLOR_POOR : COLOR_WHITE;
+  const int tw = gfx_text_width(text, &font_body), tx = SCREEN_W - 4 - tw, ix = tx - 8 - icon_w - 3, iy = y + 4;
+  gfx_text(tx, y, text, &font_body, color);
+  gfx_fill(ix, iy, icon_w, 2, color);                // the outline
+  gfx_fill(ix, iy + h - 2, icon_w, 2, color);
+  gfx_fill(ix, iy, 2, h, color);
+  gfx_fill(ix + icon_w - 2, iy, 2, h, color);
+  gfx_fill(ix + icon_w, iy + 4, 3, h - 8, color);    // the terminal
+  int level = (tenths * 100 - BATTERY_BOTTOM_MV) / 100;  // 0 to 9
+  if (level < 0) level = 0;
+  if (level > 9) level = 9;
+  if (level) gfx_fill(ix + 3, iy + 3, 2 * level, h - 6, color);  // 18 px inside, 2 a step
+}
+
+// The power-on screen: icon.svg drawn from its shapes, scaled 160/824 (its body is 824 px from 100).
+#define SPLASH_SIZE 160
+#define SPLASH_X ((SCREEN_W - SPLASH_SIZE) / 2)
+static int splash_x(int svg_x) { return SPLASH_X + (svg_x - 100) * SPLASH_SIZE / 824; }
+static int splash_y(int svg_y) { return SPLASH_ICON_Y + (svg_y - 100) * SPLASH_SIZE / 824; }
+static color_t disc_color;
+static int disc_r;
+static void disc(int cx, int cy) {  // a filled circle, by rows
+  for (int dy = -disc_r; dy <= disc_r; dy++) {
+    int half = 0;
+    while ((half + 1) * (half + 1) + dy * dy <= disc_r * disc_r) half++;
+    gfx_fill(cx - half, cy + dy, 2 * half + 1, 1, disc_color);
+  }
+}
+void draw_splash(void) {
+  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+  const int r = 185 * SPLASH_SIZE / 824;  // the body's rounded corners
+  for (int row = 0; row < SPLASH_SIZE; row++) {
+    const int dy = row < r ? r - row : row >= SPLASH_SIZE - r ? row - (SPLASH_SIZE - r - 1) : 0;
+    int inset = 0;
+    while (inset < r && (r - inset) * (r - inset) + dy * dy > r * r) inset++;
+    if (!dy) inset = 0;
+    // icon.svg's gradient, #1b2a38 at the top to #0a1117 at the bottom
+    const int red = 0x1b + (0x0a - 0x1b) * row / SPLASH_SIZE, green = 0x2a + (0x11 - 0x2a) * row / SPLASH_SIZE,
+              blue = 0x38 + (0x17 - 0x38) * row / SPLASH_SIZE;
+    gfx_fill(SPLASH_X + inset, SPLASH_ICON_Y + row, SPLASH_SIZE - 2 * inset, 1, COLOR_RGB565(red, green, blue));
+  }
+  // The trace, 56 px wide in icon.svg: the steps down, then the curve up out of the dip.
+  static const int16_t steps[][2] = {{160, 260}, {280, 260}, {280, 390}, {400, 390}, {400, 520}, {512, 520}, {512, 650}};
+  disc_color = COLOR_ICON_TRACE;
+  disc_r = 28 * SPLASH_SIZE / 824;
+  for (unsigned i = 0; i + 1 < sizeof steps / sizeof steps[0]; i++)
+    gfx_line_each(splash_x(steps[i][0]), splash_y(steps[i][1]), splash_x(steps[i + 1][0]), splash_y(steps[i + 1][1]), disc);
+  int px = splash_x(512), py = splash_y(650);
+  for (int k = 1; k <= 32; k++) {  // C 620 650 680 260 864 260, from 512 650
+    const float u = (float)k / 32, v = 1 - u;
+    const float x = v * v * v * 512 + 3 * v * v * u * 620 + 3 * v * u * u * 680 + u * u * u * 864;
+    const float y = v * v * v * 650 + 3 * v * v * u * 650 + 3 * v * u * u * 260 + u * u * u * 260;
+    const int nx = splash_x((int)(x + 0.5f)), ny = splash_y((int)(y + 0.5f));
+    gfx_line_each(px, py, nx, ny, disc);
+    px = nx;
+    py = ny;
+  }
+  disc_color = COLOR_MATCH;  // the match
+  disc_r = 70 * SPLASH_SIZE / 824;
+  disc(SPLASH_DOT_X, SPLASH_DOT_Y);
+  const char *name = "Matchet";
+  gfx_text((SCREEN_W - gfx_text_width(name, &font_body)) / 2, SPLASH_ICON_Y + SPLASH_SIZE + 16, name, &font_body, COLOR_WHITE);
+}
+
 // Text built into a buffer without the C library's printf (it needs a heap the NanoVNA doesn't have).
 // Each appends what fits and keeps the buffer ended; *p is where the next part goes.
 static void put(char **p, char *end, const char *s) {
@@ -165,6 +261,11 @@ static void button(int which, const char *label, bool focused) {
            label, &font_body, COLOR_WHITE);
 }
 
+// A button as a part (screens_keep): drawn only when its label or focus changed.
+static void part_button(unsigned part, int which, const char *label, bool focused) {
+  if (part_changed(part, sig_num(sig_text(SIG_START, label), focused))) button(which, label, focused);
+}
+
 static bool on_button(int which, int x, int y) {
   return x >= buttons[which].x && x < buttons[which].x + buttons[which].w &&
          y >= buttons[which].y && y < buttons[which].y + BUTTON_H;
@@ -177,19 +278,22 @@ static int button_at(int x, int y, int count) {
 }
 
 // One preset: its name and sweep, the restricted-band notice if the sweep touches one, and its buttons.
+// Parts: 0 the name, 1 the sweep and notice, 2-6 the buttons.
 void draw_preset_detail(unsigned preset, unsigned focus, bool can_tune, bool can_calibrate) {
   const preset_t *p = &presets[preset < PRESET_COUNT ? preset : 0];
   char line[48];
-  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
-  gfx_text(4, 4, p->name, &font_body, COLOR_WHITE);
-  mhz_range(line, sizeof line, p->start, p->stop);
-  gfx_text(4, 4 + 2 * LINE_H, line, &font_body, COLOR_WHITE);
-  restricted_notice(4 + 4 * LINE_H, p->start, p->stop);
-  button(0, "Back", focus == BUTTON_BACK);
-  if (can_tune) button(1, "Tune", focus == BUTTON_TUNE);
-  if (can_tune) button(3, "SWR chart", focus == BUTTON_CHART);
-  if (can_tune) button(4, "Smith chart", focus == BUTTON_SMITH);
-  if (can_calibrate) button(can_tune ? 8 : 2, "Calibrate", focus == BUTTON_CALIBRATE);
+  clear_screen();
+  title(p->name);
+  if (block_changed(1, sig_num(SIG_START, preset), TITLE_H, buttons[8].y - TITLE_H)) {
+    mhz_range(line, sizeof line, p->start, p->stop);
+    gfx_text(4, 4 + 2 * LINE_H, line, &font_body, COLOR_WHITE);
+    restricted_notice(4 + 4 * LINE_H, p->start, p->stop);
+  }
+  part_button(2, 0, "Back", focus == BUTTON_BACK);
+  if (can_tune) part_button(3, 1, "Tune", focus == BUTTON_TUNE);
+  if (can_tune) part_button(4, 3, "SWR chart", focus == BUTTON_CHART);
+  if (can_tune) part_button(5, 4, "Smith chart", focus == BUTTON_SMITH);
+  if (can_calibrate) part_button(6, can_tune ? 8 : 2, "Calibrate", focus == BUTTON_CALIBRATE);
 }
 
 int preset_detail_button_at(int x, int y, bool can_tune, bool can_calibrate) {
@@ -209,19 +313,22 @@ static void range_label(char *out, size_t size, unsigned range, unsigned preset)
 }
 
 // The calibration ranges, then Cancel; under them the focused range's frequencies and any notice.
+// Parts: 0 the title, 1 ... the rows, the last the focused range's frequencies and notice under them.
 void draw_cal_range(unsigned preset, unsigned focus) {
   char line[48];
-  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
-  gfx_text(4, 4, "Calibrate", &font_body, COLOR_WHITE);
-  for (unsigned i = 0; i <= CAL_RANGE_COUNT; i++) {
-    int y = TITLE_H + (int)i * ROW_H;
-    if (i == focus) gfx_fill(0, y, SCREEN_W, ROW_H, COLOR_SELECTED);
+  clear_screen();
+  title("Calibrate");
+  for (unsigned i = 0; i <= CAL_RANGE_COUNT && 1 + i < PARTS - 1; i++) {
     if (i < CAL_RANGE_COUNT) range_label(line, sizeof line, i, preset);
-    gfx_text(8, y + (ROW_H - font_body.height) / 2, i < CAL_RANGE_COUNT ? line : "Cancel", &font_body, COLOR_WHITE);
+    const char *label = i < CAL_RANGE_COUNT ? line : "Cancel";
+    if (!part_changed(1 + i, sig_num(sig_text(SIG_START, label), i == focus))) continue;
+    int y = TITLE_H + (int)i * ROW_H;
+    gfx_fill(0, y, SCREEN_W, ROW_H, i == focus ? COLOR_SELECTED : COLOR_BLACK);
+    gfx_text(8, y + (ROW_H - font_body.height) / 2, label, &font_body, COLOR_WHITE);
   }
-  if (focus >= CAL_RANGE_COUNT) return;
-  cal_range_t r = cal_range(focus, preset);
   int y = TITLE_H + (CAL_RANGE_COUNT + 1) * ROW_H + 8;
+  if (!block_changed(PARTS - 1, sig_num(sig_num(SIG_START, preset), focus), y, SCREEN_H - y) || focus >= CAL_RANGE_COUNT) return;
+  cal_range_t r = cal_range(focus, preset);
   mhz_range(line, sizeof line, r.start, r.stop);
   gfx_text(4, y, line, &font_body, COLOR_WHITE);
   restricted_notice(y + LINE_H + 4, r.start, r.stop);
@@ -245,22 +352,30 @@ static const char *const standard_names[] = {"OPEN", "SHORT", "LOAD"};
 void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_verdict_t verdict, unsigned focus) {
   char line[48], *p = line, *end = line + sizeof line;
   const unsigned s = standard <= STANDARD_LOAD ? standard : STANDARD_OPEN;
-  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+  // Parts: 1 the range and "Step 1 of 3" (that line straddles the title's), 5 the arrow to the port (the
+  // same every step), 6 which part to attach, 2 what the last try read like, 3 and 4 the buttons.
+  clear_screen();
   range_label(line, sizeof line, range, preset);
-  gfx_text(4, 4, line, &font_body, COLOR_WHITE);
-  p = line;
-  put(&p, end, "Step ");
-  put_uint(&p, end, s + 1, 1);
-  put(&p, end, " of 3");
-  gfx_text(4, 4 + LINE_H, line, &font_body, COLOR_WHITE);
-  arrow_up(SCREEN_W / 2, 58);
-  const char *port = "PORT 1 (CH0)";
-  gfx_text((SCREEN_W - gfx_text_width(port, &font_body)) / 2, 98, port, &font_body, COLOR_WHITE);
-  p = line;
-  put(&p, end, "Attach the ");
-  put(&p, end, standard_names[s]);
-  gfx_text(4, 140, line, &font_body, COLOR_WHITE);
-  gfx_text(4, 140 + LINE_H, "then press Measure", &font_body, COLOR_WHITE);
+  if (block_changed(1, sig_num(sig_text(SIG_START, line), s), 0, 4 + 2 * LINE_H)) {
+    gfx_text(4, 4, line, &font_body, COLOR_WHITE);
+    p = line;
+    put(&p, end, "Step ");
+    put_uint(&p, end, s + 1, 1);
+    put(&p, end, " of 3");
+    gfx_text(4, 4 + LINE_H, line, &font_body, COLOR_WHITE);
+  }
+  if (part_changed(5, SIG_START)) {
+    arrow_up(SCREEN_W / 2, 58);
+    const char *port = "PORT 1 (CH0)";
+    gfx_text((SCREEN_W - gfx_text_width(port, &font_body)) / 2, 98, port, &font_body, COLOR_WHITE);
+  }
+  if (block_changed(6, sig_num(SIG_START, s), 140, 2 * LINE_H)) {
+    p = line;
+    put(&p, end, "Attach the ");
+    put(&p, end, standard_names[s]);
+    gfx_text(4, 140, line, &font_body, COLOR_WHITE);
+    gfx_text(4, 140 + LINE_H, "then press Measure", &font_body, COLOR_WHITE);
+  }
   const char *first = NULL, *second = "Check the part, try again";
   switch (verdict) {
     case READS_LIKE_OPEN:  first = "That reads like an OPEN"; second = "(or nothing attached)"; break;
@@ -269,12 +384,12 @@ void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_ver
     case MEASURE_FAILED:   first = "Measuring didn't finish"; second = "Press Measure to try again"; break;
     case MEASURED:         break;
   }
-  if (first) {
+  if (block_changed(2, sig_num(SIG_START, verdict), 196, 2 * LINE_H) && first) {
     gfx_text(4, 196, first, &font_body, COLOR_NOTICE);
     gfx_text(4, 196 + LINE_H, second, &font_body, COLOR_NOTICE);
   }
-  button(0, "Measure", focus == 0);
-  button(1, "Cancel", focus == 1);
+  part_button(3, 0, "Measure", focus == 0);
+  part_button(4, 1, "Cancel", focus == 1);
 }
 
 int cal_step_button_at(int x, int y) { return button_at(x, y, 2); }
@@ -899,9 +1014,7 @@ static void setup_part_row(int row, const char *label, const char *value, bool f
   if (part_changed(1 + (unsigned)row, sig_num(sig_text(sig_text(SIG_START, label), value), focused)))
     setup_row(row, label, value, focused);
 }
-static void setup_part_button(int which, const char *label, bool focused) {
-  if (part_changed(6 + (unsigned)which, sig_num(sig_text(SIG_START, label), focused))) button(which, label, focused);
-}
+static void setup_part_button(int which, const char *label, bool focused) { part_button(6 + (unsigned)which, which, label, focused); }
 // A block of notes, `lines` lines from y: true if it's to be drawn (cleared first when kept: what it said
 // may be gone).
 static bool setup_notes_changed(unsigned part, uint32_t sig, int y, int lines) {

@@ -2,6 +2,7 @@
  * runs off the screen. Usage: sim <output folder>   (make -C matchet sim) */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "sim.h"
 #include "../ui/check.h"
 #include "../ui/screens.h"
@@ -405,6 +406,23 @@ int main(int argc, char **argv) {
   screens += transformer(argv[1]);
   screens += cable(argv[1]);
   screens += sweep_charts(argv[1]);
+  {  // the power-on screen, and Home's battery: none, full, half, the warning, empty
+    char why[160];
+    sim_clear();
+    draw_splash();
+    if (!sim_check(why, sizeof why)) { failures++; printf("FAIL splash: %s\n", why); }
+    sim_save_bmp(strcat(strcpy((char[512]){0}, argv[1]), "/splash.bmp"));
+    static const int16_t mv[] = {-1, 4180, 3700, 3290, 3150};
+    for (unsigned i = 0; i < sizeof mv / sizeof mv[0]; i++) {
+      ui_state_t ui;
+      char name[32];
+      controls_init(&ui, &sim_ops);
+      ui.battery_mv = mv[i];
+      snprintf(name, sizeof name, "home-battery-%u", i);
+      shot(&ui, argv[1], name);
+    }
+    screens += 6;
+  }
   printf("%s: %u screens\n", failures ? "FAILED" : "ok", screens);
   return failures ? 1 : 0;
 }

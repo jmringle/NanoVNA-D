@@ -492,7 +492,7 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
 
 void controls_draw(const ui_state_t *ui) {
   switch (ui->screen) {
-    case SCREEN_HOME:          draw_menu("Matchet", home_labels, home_count(ui), ui->focus); break;
+    case SCREEN_HOME:          draw_menu("Matchet", home_labels, home_count(ui), ui->focus); draw_battery(ui->battery_mv); break;
     case SCREEN_CHECK_MENU:    draw_menu("Check all bands", check_menu_labels, CHECK_MENU_BACK + 1, ui->focus); break;
     case SCREEN_PRESETS:       { const preset_list_t list = {.selected = ui->selected, .back = ui->list_back};
                                  draw_preset_list(&list); } break;

@@ -8,6 +8,8 @@
 
 #define JOG_HOLD_MS 400   // held this long, the first repeat
 #define JOG_REPEAT_MS 80  // then one every this long
+#define JOG_FAST_AFTER_MS 2000  // held this long, faster:
+#define JOG_FAST_MS 40          // one every this long (the firmware looks every 20 ms)
 
 // Is a repeat due? held_ms: since the lever went over; since_ms: since the last repeat (unused before the
 // first); repeated: there has been one since it went over.

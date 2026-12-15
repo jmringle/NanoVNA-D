@@ -2,5 +2,6 @@
 #include "jog.h"
 
 bool jog_repeat_due(uint32_t held_ms, uint32_t since_ms, bool repeated) {
-  return repeated ? since_ms >= JOG_REPEAT_MS : held_ms >= JOG_HOLD_MS;
+  if (!repeated) return held_ms >= JOG_HOLD_MS;
+  return since_ms >= (held_ms >= JOG_FAST_AFTER_MS ? JOG_FAST_MS : JOG_REPEAT_MS);
 }

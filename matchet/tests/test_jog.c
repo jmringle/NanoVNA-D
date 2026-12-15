@@ -1,5 +1,5 @@
 /*
- * Holding the jog tilted repeats (Radio repo, matchet/docs/plans/handheld-ui.md, criteria 1, 2 and 5):
+ * Holding the jog tilted repeats (Radio repo, matchet/docs/plans/handheld-ui.md, criteria 1, 2, 5 and 6):
  *   make -C matchet jog-test
  * The firmware's half (the lever, the clock, the timer that wakes the loop) is checked on the unit.
  */
@@ -31,6 +31,12 @@ int main(void) {
   CHECK(repeats_over(1000, 20) == 8, "held a second: 8 repeats, from 400 ms every 80 (%u)", repeats_over(1000, 20));
   CHECK(repeats_over(1000, 1) == 8, "the same polled every 1 ms: the clock sets the pace, not the loop");
   CHECK(jog_repeat_due(4000000000u, 4000000000u, true), "held for weeks: still repeating");
+  // Faster long holds (criterion 6): from 2 s, every 40 ms.
+  CHECK(!jog_repeat_due(JOG_FAST_AFTER_MS - 1, JOG_FAST_MS, true), "1999 ms, 40 ms after a repeat: still the slow pace");
+  CHECK(jog_repeat_due(JOG_FAST_AFTER_MS, JOG_FAST_MS, true), "2 s, 40 ms after: the fast pace");
+  // 400-1920 ms every 80 (20 repeats), then 2000-3000 every 40 (26).
+  CHECK(repeats_over(3000, 1) == 46, "held 3 s: 46 repeats (%u)", repeats_over(3000, 1));
+  CHECK(repeats_over(3000, 20) == 46, "the same polled every 20 ms, as the firmware does (%u)", repeats_over(3000, 20));
   if (failures) { printf("%d failed\n", failures); return 1; }
   printf("jog: all ok\n");
   return 0;

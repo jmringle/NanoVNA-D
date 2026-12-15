@@ -103,6 +103,7 @@ typedef struct {
   transformer_t transformer;  // the transformer test
   cable_t cable;              // the cable check
   sweep_t sweep;              // Home's charts: their range
+  int16_t battery_mv;         // Home's battery, from the firmware (adc_vbat_read); 0 or less: not shown
   const nanovna_ops_t *ops;
 } ui_state_t;
 
