@@ -7,6 +7,7 @@
 #include "cal_ranges.h"
 #include "tune.h"
 #include "check.h"
+#include "port2.h"
 #include "transformer.h"
 #include "cable.h"
 #include "sweep.h"
@@ -29,7 +30,7 @@ static const struct { int x, y, w; } buttons[9] = {
 // so nothing goes black between one frame and the next. Drawing whole records the fingerprints.
 static bool keep;
 void screens_keep(bool on) { keep = on; }
-#define PARTS 16
+#define PARTS 18
 static uint32_t part_sig[PARTS];
 static uint32_t sig_text(uint32_t h, const char *s) {  // FNV-1a, the text and its end
   while (*s) h = (h ^ (uint8_t)*s++) * 16777619u;
@@ -134,6 +135,7 @@ static uint32_t battery_sig(int16_t mv) { return sig_num(sig_num(SIG_START, (uin
 bool battery_looks_same(int16_t a, int16_t b) { return battery_sig(a) == battery_sig(b); }
 
 static void put_uint(char **p, char *end, uint32_t v, int digits);
+static void put_tenths(char **p, char *end, uint32_t tenths, int places);
 void draw_battery(int16_t mv) {
   const int y = 4, h = 13, icon_w = 22;
   if (!part_changed(PARTS - 1, battery_sig(mv))) return;
@@ -1073,9 +1075,13 @@ static void setup_row(int row, const char *label, const char *value, bool focuse
   gfx_text(92, ty, value, &font_body, COLOR_WHITE);
 }
 
-typedef struct { const char *title, *label[2], *value[2], *say[3]; } setup_t;
+#define SETUP_SAY 9  // lines of notes at most
+// `rows` options (1-3); notes under them, the last `warn` of them in red (the rest white).
+typedef struct { const char *title, *label[3], *value[3], *say[SETUP_SAY]; unsigned rows, warn; } setup_t;
 
-// A setup's parts: 0 the title, 1-3 the rows, 4 and 5 notes under them, 6 and 7 the buttons.
+// A setup's parts: 0 the title, 1-3 the rows, 4 and 5 notes under them (Home's charts), 6 and 7 the buttons,
+// from SETUP_LINE_PART one per line of draw_setup's notes.
+#define SETUP_LINE_PART 8
 static void setup_part_row(int row, const char *label, const char *value, bool focused) {
   if (part_changed(1 + (unsigned)row, sig_num(sig_text(sig_text(SIG_START, label), value), focused)))
     setup_row(row, label, value, focused);
@@ -1092,11 +1098,23 @@ static bool setup_notes_changed(unsigned part, uint32_t sig, int y, int lines) {
 static void draw_setup(const setup_t *s, unsigned focus) {
   clear_screen();
   title(s->title);
-  for (int r = 0; r < 2; r++) setup_part_row(r, s->label[r], s->value[r], focus == (unsigned)r);
-  uint32_t sig = SIG_START;
-  for (int l = 0; l < 3; l++) sig = sig_text(sig, s->say[l]);
-  if (setup_notes_changed(5, sig, 92, 3))
-    for (int l = 0; l < 3; l++) gfx_text(4, 92 + l * LINE_H, s->say[l], &font_body, COLOR_WHITE);
+  for (unsigned r = 0; r < 3; r++)
+    if (r < s->rows) setup_part_row((int)r, s->label[r], s->value[r], focus == r);
+    else block_changed(1 + r, SIG_START, SETUP_ROW_Y + (int)r * SETUP_ROW_H, SETUP_ROW_H);  // gone: cleared
+  // The notes, 12 below the last row down to the buttons, a line at a time (the whole block at once would
+  // flash): an empty line clears what was there. The first line also clears the gap above it, so nothing
+  // is left behind when rows come and go.
+  const int y0 = SETUP_ROW_Y + (int)s->rows * SETUP_ROW_H + 12, lines = (SCREEN_H - 48 - y0) / LINE_H;
+  unsigned said = 0;
+  while (said < SETUP_SAY && s->say[said]) said++;
+  for (int l = 0; l < lines && SETUP_LINE_PART + l < PARTS; l++) {
+    const char *text = (unsigned)l < said ? s->say[l] : "";
+    const color_t color = (unsigned)l + s->warn >= said ? COLOR_POOR : COLOR_WHITE;
+    const int y = y0 + l * LINE_H, top = l ? y : y - 12;
+    if (block_changed(SETUP_LINE_PART + (unsigned)l, sig_num(sig_num(sig_text(SIG_START, text), color), (uint32_t)y),
+                      top, y + LINE_H - top) && *text)
+      gfx_text(4, y, text, &font_body, color);
+  }
   setup_part_button(0, "Back", focus == SETUP_FOCUS_BACK);
   setup_part_button(1, "Start", focus == SETUP_FOCUS_START);
 }
@@ -1104,8 +1122,8 @@ static void draw_setup(const setup_t *s, unsigned focus) {
 int setup_touch_at(int x, int y) {
   if (on_button(0, x, y)) return SETUP_FOCUS_BACK;
   if (on_button(1, x, y)) return SETUP_FOCUS_START;
-  if (x < 0 || x >= SCREEN_W || y < SETUP_ROW_Y || y >= SETUP_ROW_Y + 2 * SETUP_ROW_H) return -1;
-  return (y - SETUP_ROW_Y) / SETUP_ROW_H == 0 ? SETUP_FOCUS_FIRST : SETUP_FOCUS_SECOND;
+  if (x < 0 || x >= SCREEN_W || y < SETUP_ROW_Y || y >= SETUP_ROW_Y + 3 * SETUP_ROW_H) return -1;
+  return SETUP_FOCUS_FIRST + (y - SETUP_ROW_Y) / SETUP_ROW_H;
 }
 
 // Home's charts' setup: three rows, then what's special about the range: harmonics, a restricted band.
@@ -1145,13 +1163,33 @@ static void put_ohms(char **p, char *end, unsigned ratio, unsigned i) {
   put(p, end, " ohm");
 }
 
+static const char *const balun_whats[BALUN_WHATS] = {"Transformer", "Choke", "Loss direct", "Loss back to back"};
+
+// The wiring for each test (the app's Balun tab hints, shortened), then for PORT 2's the THRU lines.
+static const char *const balun_say[BALUN_WHATS][6] = {
+  {"Take the antenna wire off", "and put the resistor on its", "output; input to PORT 1."},
+  {"Antenna off. Short wires:", "input's two terminals joined,", "to PORT 1's center pin;", "output's two joined, to",
+   "PORT 2's center pin;", "PORT 1 and 2 shells joined."},
+  {"Antenna off. Input to", "PORT 1, output to PORT 2.", "For 50-ohm things: a 1:1", "balun, a cable, a filter."},
+  {"Antenna off. Two identical", "transformers, high sides", "joined with short wires;", "one to PORT 1, one to PORT 2."},
+};
+static const char *const thru_say[] = {"No THRU calibration: numbers", "could be far off. Calibrate", "HF with step 4 (THRU)."};
+
 void draw_transformer_setup(const ui_state_t *ui) {
   const transformer_t *t = &ui->transformer;
+  const unsigned what = t->what < BALUN_WHATS ? t->what : BALUN_TRANSFORMER;
   char value[24], *p = value;
   put_ohms(&p, value + sizeof value, t->ratio, t->resistor);
   if (t->resistor == 0) put(&p, value + sizeof value, ", ideal");
-  const setup_t s = {"Test transformer", {"Ratio", "Resistor"}, {transformer_ratio_name(t->ratio), value},
-                     {"Take the antenna wire off", "and put the resistor on its", "output; input to PORT 1."}};
+  setup_t s = {.title = "Test balun", .label = {"What", "Ratio", "Resistor"},
+               .value = {balun_whats[what], transformer_ratio_name(t->ratio), value},
+               .rows = what == BALUN_TRANSFORMER ? 3 : 1};
+  unsigned n = 0;
+  for (unsigned l = 0; l < 6 && balun_say[what][l]; l++) s.say[n++] = balun_say[what][l];
+  if (what != BALUN_TRANSFORMER && !t->thru) {  // the transformer reads PORT 1 only: no THRU needed
+    for (unsigned l = 0; l < 3; l++) s.say[n++] = thru_say[l];
+    s.warn = 3;
+  }
   draw_setup(&s, ui->focus);
 }
 
@@ -1164,10 +1202,22 @@ void draw_transformer_setup(const ui_state_t *ui) {
 void transformer_view(const ui_state_t *ui, transformer_view_t *v) {
   const transformer_t *t = &ui->transformer;
   memset(v, 0, sizeof *v);
+  v->what = t->what < BALUN_WHATS ? t->what : BALUN_TRANSFORMER;
   v->ratio = t->ratio;
   v->resistor = t->resistor;
+  v->thru = t->thru;
   v->state = !t->swept ? TRANSFORMER_WAITING : t->nothing ? TRANSFORMER_NOTHING : TRANSFORMER_READ;
   if (!t->swept) return;
+  if (v->what != BALUN_TRANSFORMER) {
+    memcpy(v->value, t->value, sizeof v->value);
+    memcpy(v->grade, t->grade, sizeof v->grade);
+    v->good = v->what == BALUN_CHOKE ? 0 : 255;  // choke: a count; loss: the band with the most (255: none clean)
+    for (unsigned b = 0; b < TRANSFORMER_BANDS; b++) {
+      if (v->what == BALUN_CHOKE) v->good += t->grade[b] >= CHOKE_GOOD;  // good, plenty, beyond
+      else if (t->grade[b] == LOSS_LOSS && (v->good == 255 || t->value[b] > t->value[v->good])) v->good = (uint8_t)b;
+    }
+    return;
+  }
   for (unsigned b = 0; b < TRANSFORMER_BANDS; b++) {
     v->swr[b] = t->swr[b];
     v->good += t->swr[b] != TRANSFORMER_SWR_NONE && t->swr[b] <= MATCHED_HUNDREDTHS;
@@ -1199,8 +1249,84 @@ static void transformer_summary(const transformer_view_t *v) {
   gfx_text(4, 28, line, &font_body, COLOR_WHITE);
 }
 
+// The choke and loss results: one band a line, its value and (choke) its rating; a summary, or the THRU line.
+#define PORT2_TOP 52
+static const char *const choke_words[] = {"", "none", "weak", "fair", "good", "plenty", "beyond"};
+static const color_t choke_colors[] = {COLOR_WHITE, COLOR_POOR, COLOR_POOR, COLOR_OK, COLOR_GOOD, COLOR_GOOD, COLOR_GOOD};
+
+static void put_hundredths(char **p, char *end, int16_t v) {  // v > 0: "0.50"
+  put_tenths(p, end, (uint32_t)v, 2);
+}
+
+static void port2_row(const transformer_view_t *v, unsigned b) {
+  const int y = PORT2_TOP + (int)b * LINE_H;
+  gfx_fill(0, y, SCREEN_W, LINE_H, COLOR_BLACK);
+  gfx_text(8, y, transformer_band(b), &font_body, COLOR_WHITE);
+  if (v->state == TRANSFORMER_WAITING) return;
+  char text[16], *p = text, *end = text + sizeof text;
+  color_t color = COLOR_WHITE;
+  const uint8_t g = v->grade[b];
+  const int16_t value = v->value[b];
+  if (v->what == BALUN_CHOKE) {
+    if (g == CHOKE_NO_READING) put(&p, end, "--");
+    else if (g == CHOKE_BENEATH) put(&p, end, "under 12");
+    else if (g == CHOKE_BEYOND) put(&p, end, "over 10k");
+    else {
+      put(&p, end, value < 0 ? "R -" : "R ");
+      put_uint(&p, end, (uint32_t)(value < 0 ? -value : value), 1);
+    }
+    if (g < sizeof choke_words / sizeof choke_words[0] && g != CHOKE_NO_READING)
+      gfx_text(160, y, choke_words[g], &font_body, choke_colors[g]);
+  } else {
+    if (g == LOSS_NO_READING) put(&p, end, "--");
+    else if (g == LOSS_GAIN) { put(&p, end, "gain?"); color = COLOR_POOR; }
+    else if (g == LOSS_BEYOND) put(&p, end, v->what == BALUN_LOSS_PAIR ? "over 20" : "over 40");
+    else if (value <= 0) put(&p, end, "~0");
+    else { put_hundredths(&p, end, value); put(&p, end, " dB"); }
+  }
+  gfx_text(64, y, text, &font_body, color);
+}
+
+static void port2_summary(const transformer_view_t *v) {
+  char line[40], *p = line, *end = line + sizeof line;
+  gfx_fill(0, 28, SCREEN_W, LINE_H, COLOR_BLACK);
+  if (v->state == TRANSFORMER_NOTHING) { gfx_text(4, 28, "Nothing at PORT 2? Check wiring", &font_body, COLOR_NOTICE); return; }
+  if (!v->thru) { gfx_text(4, 28, "No THRU cal: may be far off", &font_body, COLOR_POOR); return; }
+  if (v->state == TRANSFORMER_WAITING) { gfx_text(4, 28, "Sweeping", &font_body, COLOR_WHITE); return; }
+  if (v->what == BALUN_CHOKE) {
+    put(&p, end, "Good or better: ");
+    put_uint(&p, end, v->good, 1);
+    put(&p, end, " of ");
+    put_uint(&p, end, TRANSFORMER_BANDS, 1);
+  } else if (v->good == 255) {
+    put(&p, end, "No band read cleanly");
+  } else {
+    put(&p, end, "Most ");
+    if (v->value[v->good] > 0) put_hundredths(&p, end, v->value[v->good]);
+    else put(&p, end, "0.00");
+    put(&p, end, v->what == BALUN_LOSS_PAIR ? " dB each on " : " dB on ");
+    put(&p, end, transformer_band(v->good));
+  }
+  gfx_text(4, 28, line, &font_body, COLOR_WHITE);
+}
+
+static void draw_port2_view(const transformer_view_t *before, const transformer_view_t *now) {
+  if (!before) {
+    gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+    gfx_text(4, 4, balun_whats[now->what], &font_body, COLOR_WHITE);
+    button(0, "Back", true);
+  }
+  if (!before || before->state != now->state || before->good != now->good || before->thru != now->thru ||
+      (now->what != BALUN_CHOKE && now->good != 255 && before->value[now->good] != now->value[now->good]))
+    port2_summary(now);
+  for (unsigned b = 0; b < TRANSFORMER_BANDS; b++)
+    if (!before || before->value[b] != now->value[b] || before->grade[b] != now->grade[b] || before->state != now->state)
+      port2_row(now, b);
+}
+
 void draw_transformer_view(const transformer_view_t *before, const transformer_view_t *now) {
-  if (before && (before->ratio != now->ratio || before->resistor != now->resistor)) before = NULL;
+  if (before && (before->what != now->what || before->ratio != now->ratio || before->resistor != now->resistor)) before = NULL;
+  if (now->what != BALUN_TRANSFORMER) { draw_port2_view(before, now); return; }
   if (!before) {
     char title[32], *p = title, *end = title + sizeof title;
     gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
@@ -1260,8 +1386,8 @@ void draw_cable_setup(const ui_state_t *ui) {
   p = longest;
   put_uint(&p, longest + sizeof longest, cable_longest_ft(c->longest), 1);
   put(&p, longest + sizeof longest, " ft");
-  const setup_t s = {"Cable check", {"Coax", "Longest"}, {coax, longest},
-                     {"Take the antenna off the", "cable; leave its far end", "open or shorted."}};
+  const setup_t s = {.title = "Cable check", .label = {"Coax", "Longest"}, .value = {coax, longest},
+                     .say = {"Take the antenna off the", "cable; leave its far end", "open or shorted."}, .rows = 2};
   draw_setup(&s, ui->focus);
 }
 

@@ -87,7 +87,7 @@ static void home_is_a_column_of_buttons(void) {
   controls_init(&ui, &sweeps);
   CHECK(ui.screen == SCREEN_HOME && on_screen(&ui, "Matchet"), "power on: Home");
   const sim_text_t *b = (sim_clear(), controls_draw(&ui), drawn("Bands"));
-  const sim_text_t *c = drawn("Check all bands"), *t = drawn("Test transformer");
+  const sim_text_t *c = drawn("Check all bands"), *t = drawn("Test balun");
   CHECK(b && c && t && b->y < c->y && c->y < t->y, "Bands, Check all bands, Test transformer, top to bottom");
   CHECK(!on_screen(&ui, "160m"), "no presets on Home");
   CHECK(lit(&ui, "Bands") && !lit(&ui, "Check all bands"), "Bands highlighted first");
@@ -98,11 +98,11 @@ static void home_is_a_column_of_buttons(void) {
   for (int i = 0; i < 7; i++) controls_event(&ui, jog(UI_LEFT));
   CHECK(lit(&ui, "Bands"), "left past the top: Bands");
   controls_init(&ui, &sweeps);
-  t = (sim_clear(), controls_draw(&ui), drawn("Test transformer"));
+  t = (sim_clear(), controls_draw(&ui), drawn("Test balun"));
   if (t) controls_event(&ui, touch(t->x + 2, t->y + 2));
   CHECK(ui.screen == SCREEN_TRANSFORMER_SETUP, "a tap opens Test transformer");
   controls_init(&ui, NULL);
-  CHECK(on_screen(&ui, "Bands") && !on_screen(&ui, "Check all bands") && !on_screen(&ui, "Test transformer") &&
+  CHECK(on_screen(&ui, "Bands") && !on_screen(&ui, "Check all bands") && !on_screen(&ui, "Test balun") &&
         !on_screen(&ui, "Cable check") && !on_screen(&ui, "SWR chart") && !on_screen(&ui, "Smith chart"),
         "no sweeps: only Bands");
   controls_event(&ui, jog(UI_RIGHT));

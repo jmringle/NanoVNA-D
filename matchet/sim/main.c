@@ -43,8 +43,10 @@ static void sim_dfu(void) {}
 // the first step shows the warning.
 static bool sim_slot(unsigned slot, uint32_t *a, uint32_t *b) { *a = 1800000; *b = 30000000; return slot % 2 == 0; }
 static int sim_slot_in_use(void) { return -1; }
+static bool sim_has_thru;  // the choke and loss tests: whether the calibration corrects PORT 2
+static bool sim_thru(uint32_t start, uint32_t stop) { (void)start; (void)stop; return sim_has_thru; }
 static const nanovna_ops_t sim_ops = {.measure = sim_measure, .save = sim_save, .cancel = sim_cancel, .tune = sim_tune,
-                                      .slot = sim_slot, .slot_in_use = sim_slot_in_use};
+                                      .slot = sim_slot, .slot_in_use = sim_slot_in_use, .thru = sim_thru};
 
 static void press(ui_state_t *ui) { controls_event(ui, (ui_event_t){.kind = UI_PRESS}); }
 static void right(ui_state_t *ui) { controls_event(ui, (ui_event_t){.kind = UI_RIGHT}); }
@@ -213,9 +215,10 @@ static unsigned transformer(const char *folder) {
   unsigned shots = 0;
   controls_init(&ui, &sim_ops);
   right(&ui);
-  right(&ui);  // Home: Test transformer
+  right(&ui);  // Home: Test balun
   shot(&ui, folder, "transformer-home"); shots++;
   press(&ui);
+  press(&ui);  // What (Transformer): on to Ratio
   for (unsigned r = 0; r < TRANSFORMER_RATIOS; r++) {
     press(&ui);  // on to Resistor
     for (unsigned i = 0; i < transformer_resistors(r); i++) {
@@ -224,7 +227,8 @@ static unsigned transformer(const char *folder) {
     }
     press(&ui);  // Start
     controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
-    controls_event(&ui, (ui_event_t){.kind = UI_LEFT});  // past Back: Ratio
+    controls_event(&ui, (ui_event_t){.kind = UI_LEFT});  // past Back: What
+    press(&ui);  // Ratio
     right(&ui);  // the next ratio
   }
   press(&ui);
@@ -247,6 +251,52 @@ static unsigned transformer(const char *folder) {
       }
       controls_sweep(&ui, (const float (*)[2])g, TUNE_POINTS);
       snprintf(name, sizeof name, "transformer-%u-result-%u", pick, kind); shot(&ui, folder, name); shots++;
+    }
+  }
+  return shots;
+}
+
+// Test balun's choke and loss: the setup for each What with and without a THRU, then each result waiting,
+// read (every rating; loss, ~0, gain? and over 40), nothing arriving, and a bad point.
+static unsigned balun(const char *folder) {
+  static const char *const whats[] = {"transformer", "choke", "loss", "pair"};
+  char name[64];
+  static float g[TUNE_POINTS][2];
+  unsigned shots = 0;
+  for (unsigned thru = 0; thru < 2; thru++) {
+    sim_has_thru = thru;
+    ui_state_t ui;
+    controls_init(&ui, &sim_ops);
+    right(&ui);
+    right(&ui);
+    press(&ui);  // Test balun, What lit
+    for (unsigned what = 0; what < BALUN_WHATS; what++) {
+      snprintf(name, sizeof name, "balun-setup-%s-thru%u", whats[what], thru); shot(&ui, folder, name); shots++;
+      right(&ui);
+    }
+  }
+  for (unsigned what = BALUN_CHOKE; what < BALUN_WHATS; what++) {
+    for (unsigned thru = 0; thru < 2; thru++) {
+      sim_has_thru = thru;
+      ui_state_t ui;
+      controls_init(&ui, &sim_ops);
+      ui.transformer.what = (uint8_t)what;
+      ui.screen = SCREEN_TRANSFORMER_SETUP;
+      ui.focus = SETUP_FOCUS_START;
+      press(&ui);
+      snprintf(name, sizeof name, "balun-%s-thru%u-waiting", whats[what], thru); shot(&ui, folder, name); shots++;
+      for (unsigned kind = 0; kind < 4; kind++) {
+        for (unsigned i = 0; i < TUNE_POINTS; i++) {
+          // 0: a choke from 5 ohms to 20 kilohms (every rating); 1: 0.3 dB of gain to 45 dB of loss; 2: nothing
+          // arrives; 3: every other point unread.
+          const float z = 5.0f * powf(4000.0f, (float)i / (TUNE_POINTS - 1)), db = -0.3f + 0.45f * (float)i;
+          const float size = kind == 1 ? powf(10.0f, -db / 20.0f) : kind == 2 ? 0.005f : 100.0f / (100.0f + z);
+          g[i][0] = kind == 3 && i % 2 ? NAN : size;
+          g[i][1] = 0.0f;
+        }
+        controls_sweep_s21(&ui, (const float (*)[2])g, TUNE_POINTS);
+        snprintf(name, sizeof name, "balun-%s-thru%u-result-%u", whats[what], thru, kind); shot(&ui, folder, name); shots++;
+      }
     }
   }
   return shots;
@@ -412,6 +462,7 @@ int main(int argc, char **argv) {
   for (unsigned i = 0; i < PRESET_COUNT; i++) screens += chart(i, argv[1]);  // 160m: a failed save
   screens += check(CHECK_HF, argv[1]) + check(CHECK_VHF, argv[1]);
   screens += transformer(argv[1]);
+  screens += balun(argv[1]);
   screens += cable(argv[1]);
   screens += sweep_charts(argv[1]);
   {  // the power-on screen, and Home's battery: none, full, half, the warning, empty

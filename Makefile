@@ -165,7 +165,7 @@ CSRC = $(STARTUPSRC) \
 ifeq ($(MATCHET_UI),1)
   CSRC := $(filter-out plot.c ui.c fonts/%,$(CSRC)) \
           matchet/firmware/shim.c matchet/firmware/input.c matchet/firmware/gfx_lcd.c \
-          matchet/ui/gfx.c matchet/ui/font_body.c matchet/ui/screens.c matchet/ui/controls.c matchet/ui/cal_ranges.c matchet/ui/cal_check.c matchet/ui/tune.c matchet/ui/check.c matchet/ui/transformer.c matchet/ui/cable.c matchet/ui/sweep.c matchet/ui/jog.c matchet/ui/font_big.c \
+          matchet/ui/gfx.c matchet/ui/font_body.c matchet/ui/screens.c matchet/ui/controls.c matchet/ui/cal_ranges.c matchet/ui/cal_check.c matchet/ui/tune.c matchet/ui/check.c matchet/ui/transformer.c matchet/ui/port2.c matchet/ui/cable.c matchet/ui/sweep.c matchet/ui/jog.c matchet/ui/font_big.c \
           matchet/tables.c matchet/restricted.c
   # The SD card (FatFs) only with MATCHET_SD=1: without it, nanovna.h leaves out the card's code.
   ifneq ($(MATCHET_SD),1)

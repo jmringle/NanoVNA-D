@@ -19,6 +19,10 @@ unsigned transformer_resistor(unsigned ratio, unsigned i);  // ohms; i 0 is the 
 float transformer_ideal_swr(unsigned n, unsigned ohms);  // what a perfect n:1 reads with that resistor
 const char *transformer_band(unsigned b);                // "160m" ... "6m", TRANSFORMER_BANDS of them
 
+// The sweep point nearest band b's middle, for a TRANSFORMER_START..STOP sweep of `count` points; `count`
+// when there's none (the choke and loss tests read the same points).
+unsigned transformer_point(unsigned b, unsigned count);
+
 // Each band's SWR (hundredths, or TRANSFORMER_SWR_NONE/_OVER) at the sweep point nearest its middle, and
 // whether every point is over 10 (nothing on the output).
 void transformer_read(const float (*gamma)[2], unsigned count, uint16_t *swr, bool *nothing);

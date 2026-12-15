@@ -105,20 +105,24 @@ void draw_check(const ui_state_t *ui);
 void draw_check_update(const ui_state_t *ui, check_view_t *shown, bool on_lcd);  // as draw_chart_update
 int check_touch_at(unsigned count, int x, int y);  // a row, or CHECK_FOCUS_BACK/_AGAIN(count), or -1
 
-// A test's setup: two options turned knob style, what to connect, the restricted-band rule, Back and Start.
-enum { SETUP_FOCUS_FIRST, SETUP_FOCUS_SECOND, SETUP_FOCUS_BACK, SETUP_FOCUS_START };
+// A test's setup: up to three options turned knob style, what to connect, Back and Start.
+enum { SETUP_FOCUS_FIRST, SETUP_FOCUS_SECOND, SETUP_FOCUS_THIRD, SETUP_FOCUS_BACK, SETUP_FOCUS_START };
 // Home's charts' setup: rows Start, Stop, Step (sweep.h's SWEEP_START ...), then these buttons.
 enum { SWEEP_FOCUS_BACK = 3, SWEEP_FOCUS_CHART = 4 };
 int sweep_setup_touch_at(int x, int y);  // a row or SWEEP_FOCUS_, or -1
 void draw_sweep_setup(const ui_state_t *ui);
-int setup_touch_at(int x, int y);  // a SETUP_FOCUS_, or -1
+int setup_touch_at(int x, int y);  // a SETUP_FOCUS_ (an option row by where it is), or -1
 
-// The transformer test: the setup (the ratio, the resistor), then the live result.
+// Test balun: the setup (what, and for the transformer the ratio and resistor), then the live result.
 void draw_transformer_setup(const ui_state_t *ui);
 enum { TRANSFORMER_WAITING, TRANSFORMER_READ, TRANSFORMER_NOTHING };
 typedef struct {
   uint16_t swr[TRANSFORMER_BANDS];
-  uint8_t ratio, resistor, state, good;  // state: TRANSFORMER_WAITING...; good: bands at SWR 2 or under
+  int16_t value[TRANSFORMER_BANDS];  // choke, loss: transformer_t's
+  uint8_t grade[TRANSFORMER_BANDS];
+  uint8_t what, ratio, resistor, state, good;  // state: TRANSFORMER_WAITING...; good: bands at SWR 2 or under
+                                               // (choke: good or better; loss: the band with the most, or 255)
+  bool thru;
 } transformer_view_t;
 void transformer_view(const ui_state_t *ui, transformer_view_t *out);
 void draw_transformer_view(const transformer_view_t *before, const transformer_view_t *now);  // before NULL: all

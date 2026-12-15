@@ -33,18 +33,22 @@ static uint16_t hundredths(float swr) {
   return (uint16_t)(swr * 100.0f + 0.5f);
 }
 
-void transformer_read(const float (*gamma)[2], unsigned count, uint16_t *swr, bool *nothing) {
+unsigned transformer_point(unsigned b, unsigned count) {
   const uint32_t span = TRANSFORMER_STOP - TRANSFORMER_START;
+  for (unsigned i = 0; b < TRANSFORMER_BANDS && count && i < PRESET_COUNT; i++) {
+    if (strcmp(presets[i].name, bands[b]) != 0) continue;
+    const uint32_t middle = presets[i].low + (presets[i].high - presets[i].low) / 2;
+    // The nearest point: (middle - start) x (count - 1) / span, rounded.
+    const uint64_t at = ((uint64_t)(middle - TRANSFORMER_START) * (count - 1) * 2 + span) / (2u * (uint64_t)span);
+    return at < count ? (unsigned)at : count;
+  }
+  return count;
+}
+
+void transformer_read(const float (*gamma)[2], unsigned count, uint16_t *swr, bool *nothing) {
   for (unsigned b = 0; b < TRANSFORMER_BANDS; b++) {
-    swr[b] = TRANSFORMER_SWR_NONE;
-    for (unsigned i = 0; i < PRESET_COUNT; i++) {
-      if (strcmp(presets[i].name, bands[b]) != 0) continue;
-      const uint32_t middle = presets[i].low + (presets[i].high - presets[i].low) / 2;
-      // The nearest point: (middle - start) x (count - 1) / span, rounded.
-      const uint64_t at = ((uint64_t)(middle - TRANSFORMER_START) * (count - 1) * 2 + span) / (2u * (uint64_t)span);
-      if (at < count) swr[b] = hundredths(tune_swr(gamma[at]));
-      break;
-    }
+    const unsigned at = transformer_point(b, count);
+    swr[b] = at < count ? hundredths(tune_swr(gamma[at])) : TRANSFORMER_SWR_NONE;
   }
   *nothing = true;
   for (unsigned i = 0; i < count && *nothing; i++) {

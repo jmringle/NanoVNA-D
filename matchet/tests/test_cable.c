@@ -81,7 +81,7 @@ static void sweep(ui_state_t *ui, double meters, double vf, bool open, double lo
 static void home_has_cable_check_and_the_setup_turns_like_a_knob(void) {
   ui_state_t ui;
   controls_init(&ui, &ops);
-  const sim_text_t *t = shown(&ui, "Test transformer"), *c = shown(&ui, "Cable check");
+  const sim_text_t *t = shown(&ui, "Test balun"), *c = shown(&ui, "Cable check");
   CHECK(t && c && t->y < c->y, "Cable check under Test transformer");
   controls_init(&ui, NULL);
   CHECK(!shown(&ui, "Cable check"), "no sweeps: no Cable check");

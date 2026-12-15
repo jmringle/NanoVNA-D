@@ -44,7 +44,7 @@ static unsigned color_in(const sim_text_t *t, color_t c) {
   return n;
 }
 
-// Home, down twice to Test transformer, and press.
+// Home, down twice to Test balun, press, and press past What (Transformer) to the ratio.
 static ui_state_t setup(void) {
   ui_state_t ui;
   swept[0] = 0;
@@ -52,6 +52,7 @@ static ui_state_t setup(void) {
   controls_init(&ui, &ops);
   controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));
   controls_event(&ui, jog(UI_PRESS));
   return ui;
 }
@@ -91,7 +92,7 @@ static float two_at_160m(unsigned i) { return i == 0 ? 2.0f : 3.0f; }  // exactl
 
 static void home_opens_the_setup_and_the_jog_turns_its_options(void) {
   ui_state_t ui = setup();
-  CHECK(ui.screen == SCREEN_TRANSFORMER_SETUP, "Home's Test transformer: the setup");
+  CHECK(ui.screen == SCREEN_TRANSFORMER_SETUP, "Home's Test balun: the setup");
   CHECK(shown(&ui, "1:1") && shown(&ui, "50 ohm, ideal"), "1:1 with its ideal 50 ohms first");
   CHECK(shown(&ui, "Take the antenna wire off") != NULL, "says to take the antenna off");
   // No restricted-band lines: no antenna is on, the sweep goes into a resistor (user, 2026-12-14).
@@ -118,7 +119,8 @@ static void home_opens_the_setup_and_the_jog_turns_its_options(void) {
   controls_event(&ui, jog(UI_LEFT));
   CHECK(lit(&ui, "Back"), "on the buttons, tilting moves: Back");
   controls_event(&ui, jog(UI_LEFT));
-  CHECK(lit(&ui, "Ratio") && shown(&ui, "49:1") && shown(&ui, "2700 ohm"), "left past Back: Ratio, the picks kept");
+  CHECK(lit(&ui, "What") && shown(&ui, "49:1") && shown(&ui, "2700 ohm"), "left past Back: What (the first option), the picks kept");
+  controls_event(&ui, jog(UI_PRESS));  // on to Ratio
   controls_event(&ui, jog(UI_RIGHT));
   CHECK(shown(&ui, "1:1") && shown(&ui, "50 ohm, ideal"), "a new ratio starts on its ideal resistor");
   const sim_text_t *res = shown(&ui, "Resistor");
@@ -128,7 +130,7 @@ static void home_opens_the_setup_and_the_jog_turns_its_options(void) {
   controls_event(&ui, jog(UI_PRESS));
   controls_event(&ui, jog(UI_LEFT));
   controls_event(&ui, jog(UI_PRESS));  // Back
-  CHECK(ui.screen == SCREEN_HOME && lit(&ui, "Test transformer"), "Back: Home, on Test transformer");
+  CHECK(ui.screen == SCREEN_HOME && lit(&ui, "Test balun"), "Back: Home, on Test balun");
   CHECK(stops == 0 && sweeps_asked == 0, "the setup neither sweeps nor stops");
 }
 
@@ -186,13 +188,14 @@ static void leaving_stops_the_sweep(void) {
   sweep(&ui, ramp);
   CHECK(stops == 0, "sweeping while shown");
   controls_event(&ui, jog(UI_PRESS));  // Back is the only button, focused
-  CHECK(ui.screen == SCREEN_TRANSFORMER_SETUP && stops == 1 && lit(&ui, "Ratio"), "Back: the setup on Ratio, the sweep stopped");
+  CHECK(ui.screen == SCREEN_TRANSFORMER_SETUP && stops == 1 && lit(&ui, "What"), "Back: the setup on What, the sweep stopped");
   uint32_t start, stop;
   CHECK(!controls_sweep_range(&ui, &start, &stop), "no range is ours on the setup");
   sweep(&ui, nothing);  // a late sweep: ignored
   controls_event(&ui, jog(UI_PRESS));
   controls_event(&ui, jog(UI_PRESS));
-  controls_event(&ui, jog(UI_PRESS));  // Ratio -> Resistor -> Start, and Start again
+  controls_event(&ui, jog(UI_PRESS));
+  controls_event(&ui, jog(UI_PRESS));  // What -> Ratio -> Resistor -> Start, and Start again
   CHECK(ui.screen == SCREEN_TRANSFORMER && shown(&ui, "Sweeping") != NULL, "Start again: waiting, the old result gone");
   ui = started(0, 0);
   const sim_text_t *back = shown(&ui, "Back");

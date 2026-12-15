@@ -46,6 +46,9 @@ typedef struct {
   void (*tune)(uint32_t start, uint32_t stop);
   // Stop sweeping until the next tune: leaving a test whose sweep goes outside the bands (the transformer's).
   void (*stop)(void);
+  // The choke and loss tests: whether the calibration a sweep of start..stop would use corrects PORT 2 (has a
+  // THRU, switched on, covering the range). NULL: taken as no.
+  bool (*thru)(uint32_t start, uint32_t stop);
   // Settings: NanoVNA-D's touch calibration, saved to the settings area; returns when done.
   void (*touch_cal)(void);
   // Settings: the firmware update (DFU) mode; on the NanoVNA it doesn't return (power off and on to leave).
@@ -71,12 +74,18 @@ typedef struct {
   uint8_t dip[CHECK_BANDS_MAX];         // CHECK_DIP_
 } check_t;
 
-// The transformer test: the ratio and resistor picked (transformer.h), and the last sweep's band readings.
+// Test balun: what's tested (the transformer with a resistor on PORT 1; a choke or through loss, PORT 1 to 2).
+enum { BALUN_TRANSFORMER, BALUN_CHOKE, BALUN_LOSS, BALUN_LOSS_PAIR, BALUN_WHATS };
+
+// The balun test: what, the ratio and resistor picked (transformer.h), and the last sweep's band readings.
 #define TRANSFORMER_BANDS 10
 typedef struct {
-  uint8_t ratio, resistor;
-  bool swept, nothing;              // a sweep came in; every point of it read over 10
-  uint16_t swr[TRANSFORMER_BANDS];  // hundredths of SWR (transformer.h's _NONE and _OVER)
+  uint8_t what, ratio, resistor;
+  bool swept, nothing;              // a sweep came in; every point of it read over 10 (S21: nothing arrived)
+  bool thru;                        // choke, loss: the sweep's calibration corrects PORT 2 (ops->thru)
+  uint16_t swr[TRANSFORMER_BANDS];  // the transformer: hundredths of SWR (transformer.h's _NONE and _OVER)
+  int16_t value[TRANSFORMER_BANDS]; // choke: R in ohms; loss: hundredths of a dB (port2.h)
+  uint8_t grade[TRANSFORMER_BANDS]; // choke: choke_rating_t; loss: loss_status_t
 } transformer_t;
 
 // The cable check: the coax and longest cable picked (cable.h), and the last sweep's result.
@@ -121,6 +130,8 @@ void controls_event(ui_state_t *ui, ui_event_t event);
 void controls_draw(const ui_state_t *ui);
 // A sweep finished in Tune Mode or Charts: S11 (re, im) per point, calibrated (NULL or under 2 points: it didn't finish).
 void controls_sweep(ui_state_t *ui, const float (*gamma)[2], unsigned count);
+// The same sweep's S21 (re, im) per point, PORT 1 to PORT 2, calibrated: for the choke and loss tests.
+void controls_sweep_s21(ui_state_t *ui, const float (*s21)[2], unsigned count);
 // The range being swept for the screen shown (Tune, Chart, the check's band): a sweep of another range
 // (the computer's) isn't one of ours. False when nothing is.
 bool controls_sweep_range(const ui_state_t *ui, uint32_t *start, uint32_t *stop);

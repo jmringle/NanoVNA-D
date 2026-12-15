@@ -517,16 +517,31 @@ static void cal_cancel(void) {
   lastsaveid = NO_SAVE_SLOT;
 }
 
+// The choke and loss tests: whether the calibration a sweep of start..stop will use (use_best_calibration's
+// pick, without loading it) has a THRU. Without one cal_done sets the transmission term to 1, so S21 comes
+// through uncorrected.
+static bool thru_for(uint32_t start, uint32_t stop) {
+  if (lastsaveid == NO_SAVE_SLOT && (cal_status & CALSTAT_APPLY) && cal_frequency0 <= start && cal_frequency1 >= stop)
+    return cal_status & CALSTAT_THRU;
+  cal_slot_t slots[SAVEAREA_MAX];
+  for (unsigned i = 0; i < SAVEAREA_MAX; i++) slots[i].saved = slot_info(i, &slots[i].start, &slots[i].stop);
+  const int best = cal_pick_slot(start, stop, slots, SAVEAREA_MAX);
+  if (best >= 0) return get_properties((uint32_t)best)->_cal_status & CALSTAT_THRU;  // it covers the range
+  // None covers it: the one in use stays, which doesn't cover it either.
+  return false;
+}
+
 static const nanovna_ops_t ops = {.tune = tune_sweep, .stop = stop_sweep, .touch_cal = touch_cal_and_save,
                                   .measure = cal_measure, .save = cal_save, .cancel = cal_cancel,
-                                  .slot = slot_info, .slot_in_use = slot_in_use,
+                                  .slot = slot_info, .slot_in_use = slot_in_use, .thru = thru_for,
 #ifdef __DFU_SOFTWARE_MODE__
                                   .dfu = ui_enter_dfu,
 #endif
 };
 
 // A sweep finished (main.c asks for REDRAW_PLOT): in Tune Mode, Charts or Antenna Check, its S11 per point
-// (measured[0], already calibrated) goes to the controls, which work out SWR (ui/tune.c, tested on the PC).
+// (measured[0], already calibrated) goes to the controls, which work out SWR (ui/tune.c, tested on the PC);
+// S21 (measured[1]: NanoVNA-D sweeps both ports every time, get_sweep_mask) to the choke and loss tests.
 // The check asks for its next band from in here: the skip covers that change too.
 void matchet_sweep_done(void) {
   uint32_t start, stop;
@@ -534,6 +549,7 @@ void matchet_sweep_done(void) {
   if (skip_next_sweep) { skip_next_sweep = false; return; }
   if (frequency0 != start || frequency1 != stop) return;  // another range (the computer's scan)
   controls_sweep(&state, (const float (*)[2])measured[0], sweep_points);
+  controls_sweep_s21(&state, (const float (*)[2])measured[1], sweep_points);
   redraw = true;
 }
 
