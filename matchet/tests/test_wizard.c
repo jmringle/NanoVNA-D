@@ -154,7 +154,7 @@ static void the_steps_go_open_short_load_then_save(void) {
   ui_state_t ui = at_ranges("40m");
   controls_event(&ui, jog(UI_PRESS));  // HF
   CHECK(ui.screen == SCREEN_CAL_STEP && ui.standard == STANDARD_OPEN, "first: OPEN");
-  CHECK(on_screen(&ui, "Attach the OPEN") && on_screen(&ui, "PORT 1 (CH0)"), "says what to attach, and where");
+  CHECK(on_screen(&ui, "Attach the OPEN") && on_screen(&ui, "PORT 1") && !on_screen(&ui, "CH0"), "says what to attach, and where, by the name printed on the NanoVNA");
   controls_event(&ui, jog(UI_PRESS));  // Measure
   CHECK(ui.standard == STANDARD_SHORT && on_screen(&ui, "Attach the SHORT"), "then SHORT");
   controls_event(&ui, jog(UI_PRESS));

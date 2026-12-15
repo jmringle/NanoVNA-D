@@ -162,7 +162,7 @@ static void the_verdicts(void) {
   CHECK(t && color_in(t, COLOR_GOOD) > 0, "6m: 1.30, green");
   t = shown(&ui, "2.50");
   CHECK(t && color_in(t, COLOR_OK) > 0, "2m: 2.50, yellow");
-  CHECK(shown(&ui, "dip below") != NULL, "2m: the dip is outside the band, below (the margins are 1.2 both sides; the first lowest is below)");
+  CHECK(shown(&ui, "low: shorten") != NULL, "2m: the dip is outside the band, below (the margins are 1.2 both sides; the first lowest is below)");
   t = shown(&ui, ">10");
   CHECK(t && color_in(t, COLOR_POOR) > 0, "1.25m: >10, red");
   CHECK(shown(&ui, "No reading") != NULL, "70cm: no reading");
@@ -178,15 +178,15 @@ static void the_verdicts(void) {
     g[i][1] = 0;
   }
   controls_sweep(&ui, (const float (*)[2])g, 101);
-  CHECK(shown(&ui, "dip above") != NULL && shown(&ui, "2.00") != NULL, "6m: 2.00 in the band, dip above");
+  CHECK(shown(&ui, "high: lengthen") != NULL && shown(&ui, "2.00") != NULL, "6m: 2.00 in the band, dip above");
   // Good in the band (under 1.5): no dip note, though a point outside reads lower (found in the simulator: a
   // flat 1.20 said "dip below").
   ui = checking(CHECK_VHF);
   sweep_band(&ui, 1.3f, 1.2f);
-  CHECK(shown(&ui, "1.30") != NULL && shown(&ui, "dip below") == NULL, "6m: 1.30 is good: no dip note");
+  CHECK(shown(&ui, "1.30") != NULL && shown(&ui, "low: shorten") == NULL, "6m: 1.30 is good: no dip note");
   ui = checking(CHECK_VHF);
   sweep_band(&ui, 1.5f, 1.2f);
-  CHECK(shown(&ui, "1.50") != NULL && shown(&ui, "dip below") != NULL, "6m: 1.50 is OK, not good: the note");
+  CHECK(shown(&ui, "1.50") != NULL && shown(&ui, "low: shorten") != NULL, "6m: 1.50 is OK, not good: the note");
 }
 
 // After: the jog over the rows and the buttons (Back first); a row opens its band's Chart; Again reruns.

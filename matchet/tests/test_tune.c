@@ -127,6 +127,7 @@ static void the_arithmetic(void) {
 static void tune_opens_from_a_preset_and_sweeps_its_range(void) {
   ui_state_t ui = tuning("40m");
   CHECK(ui.screen == SCREEN_TUNE, "Tune opens Tune Mode");
+  CHECK(shown(&ui, "40m Tune") != NULL, "titled with the band and the screen, no colon (UI review 2026-12-15)");
   CHECK(strcmp(tuned, "6785500-7514500") == 0, "sweeps 40m's range: %s", tuned);
   CHECK(shown(&ui, "Sweeping...") != NULL, "says it's sweeping until the first sweep");
   char why[160];
@@ -136,9 +137,9 @@ static void tune_opens_from_a_preset_and_sweeps_its_range(void) {
 static void the_dip_is_big_with_which_way_to_trim(void) {
   float swr[101];
   struct { unsigned dip; const char *at, *side; } cases[] = {
-    {0, "at 6.7855 MHz", "Below the band: shorten"},   // 6.7855 < 7.0: resonant low, antenna long
+    {0, "at 6.786 MHz", "Below the band: shorten"},   // 6.7855 < 7.0: resonant low, antenna long
     {50, "at 7.15 MHz", "In the band"},
-    {100, "at 7.5145 MHz", "Above the band: lengthen"},
+    {100, "at 7.515 MHz", "Above the band: lengthen"},
   };
   for (unsigned c = 0; c < 3; c++) {
     ui_state_t ui = tuning("40m");
@@ -158,14 +159,34 @@ static void the_cursor_starts_mid_band_and_moves_a_point_at_a_time(void) {
   ui_state_t ui = tuning("40m");
   v_shape(swr, 0);  // point 50: 1.2 + 50 * 0.05 = 3.7
   controls_sweep(&ui, as_gamma(swr, 101), 101);
-  CHECK(shown(&ui, "7.15 MHz: SWR 3.70") != NULL, "the band's middle, 7.15 MHz");
+  CHECK(shown(&ui, "Cursor 7.15 MHz: SWR 3.70") != NULL, "the band's middle, 7.15 MHz, labeled as the cursor");
   controls_event(&ui, jog(UI_RIGHT));
-  CHECK(shown(&ui, "7.15729 MHz: SWR 3.75") != NULL, "one point up: 7.15729 MHz");
+  CHECK(shown(&ui, "Cursor 7.157 MHz: SWR 3.75") != NULL, "one point up: 7.15729 MHz, to the kHz");
   for (int i = 0; i < 200; i++) controls_event(&ui, jog(UI_RIGHT));
-  CHECK(ui.tune.cursor == 100 && shown(&ui, "7.5145 MHz: SWR 6.20") != NULL, "stops at the top");
+  CHECK(ui.tune.cursor == 100 && shown(&ui, "Cursor 7.515 MHz: SWR 6.20") != NULL, "stops at the top");
   for (int i = 0; i < 200; i++) controls_event(&ui, jog(UI_LEFT));
-  CHECK(ui.tune.cursor == 0 && shown(&ui, "6.7855 MHz: SWR 1.20") != NULL, "stops at the bottom");
+  CHECK(ui.tune.cursor == 0 && shown(&ui, "Cursor 6.786 MHz: SWR 1.20") != NULL, "stops at the bottom");
   CHECK(ui.screen == SCREEN_TUNE, "moving doesn't leave");
+}
+
+// UI review 2026-12-15: the labeled cursor line fits on every preset, at its widest: the top point (the
+// longest frequency) with no reading there.
+static void the_cursor_line_fits_on_every_preset(void) {
+  float swr[101];
+  for (unsigned i = 0; i < 101; i++) swr[i] = 1.5f;
+  swr[100] = NAN;
+  for (unsigned p = 0; p < PRESET_COUNT; p++) {
+    ui_state_t ui = tuning(presets[p].name);
+    controls_sweep(&ui, as_gamma(swr, 101), 101);
+    for (int i = 0; i < 200; i++) controls_event(&ui, jog(UI_RIGHT));
+    sim_clear();
+    controls_draw(&ui);
+    bool cursor = false;  // a line "Cursor <top> MHz: no reading"
+    for (unsigned i = 0; i < sim_text_count(); i++)
+      cursor |= strncmp(sim_texts()[i].text, "Cursor ", 7) == 0 && strstr(sim_texts()[i].text, ": no reading");
+    char why[160];
+    CHECK(cursor && sim_check(why, sizeof why), "%s: the cursor line fits (%s)", presets[p].name, why);
+  }
 }
 
 static void bad_readings_never_show_a_wrong_number(void) {
@@ -179,7 +200,7 @@ static void bad_readings_never_show_a_wrong_number(void) {
   const sim_text_t *big = shown(&ui, ">10");
   CHECK(big && big->h == font_big.height, "off the scale: >10, big");
   CHECK(shown(&ui, "SWR above 10") != NULL, "and in words");
-  CHECK(shown(&ui, "Below the band: shorten") == NULL && shown(&ui, "at 6.7855 MHz") == NULL,
+  CHECK(shown(&ui, "Below the band: shorten") == NULL && shown(&ui, "at 6.786 MHz") == NULL,
         "no dip to trim to: no frequency, no advice");
   CHECK(shown(&ui, "Is the antenna attached?") != NULL, "a hint instead");
   v_shape(swr, 50);
@@ -337,6 +358,7 @@ int main(void) {
   tune_opens_from_a_preset_and_sweeps_its_range();
   the_dip_is_big_with_which_way_to_trim();
   the_cursor_starts_mid_band_and_moves_a_point_at_a_time();
+  the_cursor_line_fits_on_every_preset();
   bad_readings_never_show_a_wrong_number();
   a_restricted_band_gets_one_line();
   press_or_back_leaves_and_other_sweeps_are_ignored();

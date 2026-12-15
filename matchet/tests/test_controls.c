@@ -56,7 +56,7 @@ static void press_opens_the_preset_and_press_again_comes_back(void) {
   controls_event(&ui, jog(UI_PRESS));
   CHECK(ui.screen == SCREEN_PRESET_DETAIL, "press opens the preset");
   CHECK(on_screen(&ui, "40m"), "its name");
-  CHECK(on_screen(&ui, "6.7855-7.5145 MHz"), "its sweep (worked by hand: 7.0-7.3 MHz plus 214.5 kHz)");
+  CHECK(on_screen(&ui, "6.786-7.515 MHz"), "its sweep, to the kHz (worked by hand: 7.0-7.3 MHz plus 214.5 kHz)");
   CHECK(!on_screen(&ui, "Restricted band"), "40 m touches no restricted band: no notice");
   controls_event(&ui, jog(UI_PRESS));  // Back has the focus: the jog alone gets out
   CHECK(ui.screen == SCREEN_PRESETS && ui.selected == 3, "back on the list, still on 40m");

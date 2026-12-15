@@ -476,21 +476,21 @@ static unsigned square_pixels(void) {  // the cursor's square, inside the chart'
 static void the_cursor(void) {
   ui_state_t ui = charting("40m");
   sweep_dip(&ui, 50);
-  CHECK(shown(&ui, "7.15 MHz: SWR 1.10") != NULL, "starts mid-band");
+  CHECK(shown(&ui, "Cursor 7.15 MHz: SWR 1.10") != NULL, "starts mid-band");
   CHECK(square_pixels() == 25, "a 5 x 5 square: %u", square_pixels());
   controls_event(&ui, jog(UI_RIGHT));
-  CHECK(shown(&ui, "7.157 MHz: SWR 1.20") != NULL, "a point at a time, to the kHz");
+  CHECK(shown(&ui, "Cursor 7.157 MHz: SWR 1.20") != NULL, "a point at a time, to the kHz");
   for (int i = 0; i < 100; i++) controls_event(&ui, jog(UI_LEFT));
-  CHECK(shown(&ui, "7.004 MHz: SWR 3.10") != NULL, "stops at the band's first point (30, 7.0042 MHz)");
+  CHECK(shown(&ui, "Cursor 7.004 MHz: SWR 3.10") != NULL, "stops at the band's first point (30, 7.0042 MHz)");
   for (int i = 0; i < 100; i++) controls_event(&ui, jog(UI_RIGHT));
-  CHECK(shown(&ui, "7.296 MHz: SWR 3.10") != NULL, "and its last (70, 7.2958 MHz)");
+  CHECK(shown(&ui, "Cursor 7.296 MHz: SWR 3.10") != NULL, "and its last (70, 7.2958 MHz)");
   CHECK(square_pixels() > 0, "the square at the band's edge");
   controls_event(&ui, jog(UI_PRESS));
   controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_PRESS));  // Smith
-  CHECK(shown(&ui, "7.296 MHz: SWR 3.10") != NULL && square_pixels() > 0, "Smith: the same cursor");
+  CHECK(shown(&ui, "Cursor 7.296 MHz: SWR 3.10") != NULL && square_pixels() > 0, "Smith: the same cursor");
   sweep_all(&ui, 1, 0);
-  CHECK(shown(&ui, "7.296 MHz: SWR >10") != NULL, "nothing attached");
+  CHECK(shown(&ui, "Cursor 7.296 MHz: SWR >10") != NULL, "nothing attached");
 }
 
 // The jog moves the cursor until a press moves the focus to the buttons (Back, the switch), where left and

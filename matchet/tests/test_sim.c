@@ -76,6 +76,32 @@ static void the_preset_list_shows_the_selection_and_scrolls_to_it(void) {
   CHECK(sim_check(why, sizeof why), "scrolled list: %s", why);
 }
 
+// Lit pixels in the title line's right end, left or right half: where the list's arrows go.
+static unsigned arrow_pixels(bool down) {
+  unsigned lit = 0;
+  for (int x = SCREEN_W - 40 + (down ? 20 : 0); x < SCREEN_W - 20 + (down ? 20 : 0); x++)
+    for (int y = 0; y < 28; y++) lit += sim_pixel(x, y) != COLOR_BLACK;
+  return lit;
+}
+
+// UI review 2026-12-15: a list longer than the screen shows which way there's more.
+static void the_preset_list_shows_which_way_there_is_more(void) {
+  preset_list_t list = {.back = true};
+  sim_clear();
+  draw_preset_list(&list);
+  CHECK(arrow_pixels(true) > 0 && arrow_pixels(false) == 0, "at the top: more below only");
+  list = (preset_list_t){.selected = 12};  // the 14th row: two scrolled off the top, more below
+  sim_clear();
+  draw_preset_list(&list);
+  CHECK(arrow_pixels(true) > 0 && arrow_pixels(false) > 0, "in the middle: both");
+  list.selected = PRESET_COUNT - 1;
+  sim_clear();
+  draw_preset_list(&list);
+  CHECK(arrow_pixels(true) == 0 && arrow_pixels(false) > 0, "at the bottom: more above only");
+  char why[160];
+  CHECK(sim_check(why, sizeof why), "the arrows fit: %s", why);
+}
+
 static void a_message_fits_however_long_it_is(void) {
   char why[160];
   // From the msg USB command: header and text are whatever the computer sends.
@@ -128,6 +154,7 @@ int main(void) {
   text_is_drawn_in_its_color();
   glyphs_keep_their_widths();
   the_preset_list_shows_the_selection_and_scrolls_to_it();
+  the_preset_list_shows_which_way_there_is_more();
   a_message_fits_however_long_it_is();
   megahertz_are_written_without_trailing_zeros();
   the_dfu_screen_says_how_to_leave();

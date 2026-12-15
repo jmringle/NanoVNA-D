@@ -71,11 +71,23 @@ static unsigned highlighted_row(const preset_list_t *list) {
   return list->back ? 0 : (list->selected < PRESET_COUNT ? list->selected : 0) + 1;
 }
 
-// The preset list: a title, the Back row, then one row per preset.
+// A small triangle, 9 px wide and 5 tall, pointing up or down, its top left at x, y.
+static void arrow(int x, int y, bool down) {
+  for (int i = 0; i < 5; i++) gfx_fill(x + i, y + (down ? i : 4 - i), 9 - 2 * i, 1, COLOR_WHITE);
+}
+
+// The preset list: a title, the Back row, then one row per preset. At the title line's right end, an arrow
+// up when rows are scrolled off the top and down when more are below (the last part).
 void draw_preset_list(const preset_list_t *list) {
   clear_screen();
   title("Presets");
   const unsigned lit = highlighted_row(list), top = list_top(lit);
+  const bool up = top > 0, down = top + list_rows() < PRESET_COUNT + 1;
+  if (part_changed(PARTS - 1, sig_num(sig_num(SIG_START, up), down))) {
+    gfx_fill(SCREEN_W - 40, 0, 40, TITLE_H, COLOR_BLACK);
+    if (up) arrow(SCREEN_W - 34, 11, false);
+    if (down) arrow(SCREEN_W - 15, 11, true);
+  }
   for (unsigned shown = 0; shown < list_rows() && 1 + shown < PARTS; shown++) {  // parts 1 ...: the rows on screen
     const unsigned r = top + shown;
     const char *name = r >= PRESET_COUNT + 1 ? "" : r ? presets[r - 1].name : "Back";
@@ -242,13 +254,19 @@ void format_mhz(char *out, size_t size, uint32_t hz) {
   put_uint(&p, end, part, digits);
 }
 
-// "low-high MHz"
-static void mhz_range(char *out, size_t size, uint32_t low, uint32_t high) {
+// A measured point or a sweep's end, to the kHz (UI review 2026-12-15): 20.36325 MHz reads as 20.363.
+static void format_mhz_khz(char *out, size_t size, uint32_t hz) {
+  format_mhz(out, size, (uint32_t)(((uint64_t)hz + 500) / 1000 * 1000));
+}
+
+// "low-high MHz": to the kHz, or `exact` for a rule's edges (15.205's 156.52475-156.52525 must stay whole).
+static void mhz_range(char *out, size_t size, uint32_t low, uint32_t high, bool exact) {
+  void (*mhz)(char *, size_t, uint32_t) = exact ? format_mhz : format_mhz_khz;
   char *p = out, *end = out + size, part[16];
-  format_mhz(part, sizeof part, low);
+  mhz(part, sizeof part, low);
   put(&p, end, part);
   put(&p, end, "-");
-  format_mhz(part, sizeof part, high);
+  mhz(part, sizeof part, high);
   put(&p, end, part);
   put(&p, end, " MHz");
 }
@@ -259,7 +277,7 @@ static void restricted_notice(int y, uint32_t start, uint32_t stop) {
   uint32_t low, high;
   if (!restricted_overlap(start, stop, &low, &high)) return;
   char line[48];
-  mhz_range(line, sizeof line, low, high);  // its own line: 156.52475-156.52525 is long
+  mhz_range(line, sizeof line, low, high, true);  // its own line: 156.52475-156.52525 is long
   gfx_text(4, y, "Restricted band", &font_body, COLOR_NOTICE);
   gfx_text(4, y + LINE_H, line, &font_body, COLOR_NOTICE);
   gfx_text(4, y + 2 * LINE_H, "47 CFR 15.205(a): keep it brief", &font_body, COLOR_NOTICE);
@@ -296,7 +314,7 @@ void draw_preset_detail(unsigned preset, unsigned focus, bool can_tune, bool can
   clear_screen();
   title(p->name);
   if (block_changed(1, sig_num(SIG_START, preset), TITLE_H, buttons[8].y - TITLE_H)) {
-    mhz_range(line, sizeof line, p->start, p->stop);
+    mhz_range(line, sizeof line, p->start, p->stop, false);
     gfx_text(4, 4 + 2 * LINE_H, line, &font_body, COLOR_WHITE);
     restricted_notice(4 + 4 * LINE_H, p->start, p->stop);
   }
@@ -342,13 +360,13 @@ void draw_cal_range(unsigned preset, unsigned focus, const cal_slot_t *slot) {
   if (slot) sig = sig_num(sig_num(sig_num(sig, slot->saved), slot->start), slot->stop);
   if (!block_changed(PARTS - 1, sig, y, SCREEN_H - y) || focus >= CAL_RANGE_COUNT) return;
   cal_range_t r = cal_range(focus, preset);
-  mhz_range(line, sizeof line, r.start, r.stop);
+  mhz_range(line, sizeof line, r.start, r.stop, false);
   gfx_text(4, y, line, &font_body, COLOR_WHITE);
   if (slot) {  // saving replaces what the slot holds (range r is slot r)
     char *p = line, *end = line + sizeof line;
     put(&p, end, "Slot ");
     put_uint(&p, end, focus + 1, 1);
-    if (slot->saved) { put(&p, end, " now: "); mhz_range(p, (size_t)(end - p), slot->start, slot->stop); }
+    if (slot->saved) { put(&p, end, " now: "); mhz_range(p, (size_t)(end - p), slot->start, slot->stop, false); }
     else put(&p, end, " is empty");
     gfx_text(4, y + LINE_H, line, &font_body, COLOR_WHITE);
     y += LINE_H;
@@ -391,7 +409,7 @@ void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_ver
   }
   if (block_changed(5, sig_num(SIG_START, thru), 58, 98 + LINE_H - 58)) {
     arrow_up(SCREEN_W / 2, 58);
-    const char *port = thru ? "PORT 1 to PORT 2" : "PORT 1 (CH0)";
+    const char *port = thru ? "PORT 1 to PORT 2" : "PORT 1";
     gfx_text((SCREEN_W - gfx_text_width(port, &font_body)) / 2, 98, port, &font_body, COLOR_WHITE);
   }
   if (block_changed(6, sig_num(SIG_START, s), 140, 2 * LINE_H)) {
@@ -442,7 +460,7 @@ void draw_cal_done(unsigned range, unsigned preset, bool saved) {
     range_label(p, (size_t)(end - p), range, preset);
     gfx_text(4, 4, line, &font_body, COLOR_WHITE);
     cal_range_t r = cal_range(range, preset);
-    mhz_range(line, sizeof line, r.start, r.stop);
+    mhz_range(line, sizeof line, r.start, r.stop, false);
     gfx_text(4, 4 + LINE_H, line, &font_body, COLOR_WHITE);
     p = line;
     put(&p, end, "In slot ");
@@ -503,7 +521,7 @@ void tune_view(unsigned preset, const tune_t *tune, tune_view_t *v) {
   char line[48], value[8], *q = line, *end = line + sizeof line;
   for (int i = 0; i < TUNE_SLOTS; i++) set_slot(v, i, 4, 0, "", &font_body, COLOR_WHITE);
   put(&q, end, p->name);
-  put(&q, end, ": Tune");
+  put(&q, end, " Tune");  // "15m Tune"
   set_slot(v, 0, 4, 4, line, &font_body, COLOR_WHITE);
   uint32_t low, high;
   if (restricted_overlap(p->start, p->stop, &low, &high))
@@ -522,7 +540,7 @@ void tune_view(unsigned preset, const tune_t *tune, tune_view_t *v) {
   const uint32_t hz = tune_hz(p->start, p->stop, tune->count, dip.index);
   q = line;
   put(&q, end, "at ");
-  format_mhz(q, (size_t)(end - q), hz);
+  format_mhz_khz(q, (size_t)(end - q), hz);
   q += strlen(q);
   put(&q, end, " MHz");
   set_slot(v, 4, 4, 128, line, &font_body, COLOR_WHITE);
@@ -531,7 +549,8 @@ void tune_view(unsigned preset, const tune_t *tune, tune_view_t *v) {
   set_slot(v, 5, 4, 128 + LINE_H, sides[side], &font_body, side == DIP_IN ? COLOR_WHITE : COLOR_NOTICE);
   const unsigned c = tune->cursor < tune->count ? tune->cursor : 0;
   q = line;
-  format_mhz(q, (size_t)(end - q), tune_hz(p->start, p->stop, tune->count, c));
+  put(&q, end, "Cursor ");  // the point the jog moves (UI review 2026-12-15: unlabeled, it read as a second dip)
+  format_mhz_khz(q, (size_t)(end - q), tune_hz(p->start, p->stop, tune->count, c));
   q += strlen(q);
   put(&q, end, " MHz: ");
   if (format_swr(value, sizeof value, tune_swr(tune->gamma[c]))) { put(&q, end, "SWR "); put(&q, end, value); }
@@ -901,6 +920,7 @@ void chart_view(const ui_state_t *ui, chart_view_t *v) {
   }
   if (t->cursor < v->count) {  // the cursor, under the graph
     q = line;
+    put(&q, end, "Cursor ");
     put_khz(&q, end, tune_hz(p->start, p->stop, v->count, t->cursor));
     put(&q, end, ": ");
     if (format_swr(value, sizeof value, tune_swr(t->gamma[t->cursor]))) { put(&q, end, "SWR "); put(&q, end, value); }
@@ -1024,8 +1044,8 @@ static void check_row(const check_view_t *v, unsigned i) {
   const float swr = r->hundredths == 65535 ? TUNE_OFF_SCALE : (float)r->hundredths / 100.0f;
   format_swr(value, sizeof value, swr);
   gfx_text(72, ty, value, &font_body, swr < 1.5f ? COLOR_GOOD : swr <= 3.0f ? COLOR_OK : COLOR_POOR);
-  if (r->dip == CHECK_DIP_BELOW) gfx_text(128, ty, "dip below", &font_body, COLOR_NOTICE);
-  if (r->dip == CHECK_DIP_ABOVE) gfx_text(128, ty, "dip above", &font_body, COLOR_NOTICE);
+  if (r->dip == CHECK_DIP_BELOW) gfx_text(128, ty, "low: shorten", &font_body, COLOR_NOTICE);  // as Tune says it
+  if (r->dip == CHECK_DIP_ABOVE) gfx_text(128, ty, "high: lengthen", &font_body, COLOR_NOTICE);
 }
 
 static void check_buttons(const check_view_t *v) {
