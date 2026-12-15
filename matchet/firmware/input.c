@@ -12,6 +12,7 @@
 
 #include "../ui/gfx.h"
 #include "../ui/screens.h"
+#include "../ui/sweep.h"
 #include "../ui/ui.h"
 #include "lcd_map.h"
 #include "../tables.h"
@@ -376,6 +377,11 @@ static void tune_sweep(uint32_t start, uint32_t stop) {
 // Leaving the transformer test or the cable check: no more sweeps (well outside the bands) until the next tune.
 static void stop_sweep(void) { pause_sweep(); }
 
+// Home's charts sweep any range the setup allows: it must be NanoVNA-D's own, or set_sweep_frequency would
+// quietly clamp it and every sweep would look like another range's (matchet_sweep_done drops those).
+_Static_assert(SWEEP_MIN_HZ == FREQUENCY_MIN && SWEEP_MAX_HZ == FREQUENCY_MAX, "Matchet's sweep limits are NanoVNA-D's");
+_Static_assert(SWEEP_HARMONICS_HZ == FREQUENCY_THRESHOLD, "the harmonics line starts where NanoVNA-D's harmonics do");
+
 static const nanovna_ops_t ops = {.tune = tune_sweep, .stop = stop_sweep};  // calibration: not yet
 
 // A sweep finished (main.c asks for REDRAW_PLOT): in Tune Mode, Charts or Antenna Check, its S11 per point
@@ -412,7 +418,7 @@ void draw_all(void) {
   shown_screen = state.screen;
   if (state.screen == SCREEN_TUNE) {
     draw_tune_update(state.selected, &state.tune, &shown.tune, view_on_lcd);
-  } else if (state.screen == SCREEN_CHART) {
+  } else if (state.screen == SCREEN_CHART || state.screen == SCREEN_SWEEP) {
     draw_chart_update(&state, &shown.chart, view_on_lcd);
   } else if (state.screen == SCREEN_CHECK) {
     draw_check_update(&state, &shown.check, view_on_lcd);

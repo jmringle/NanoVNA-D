@@ -9,6 +9,7 @@
 #include "check.h"
 #include "transformer.h"
 #include "cable.h"
+#include "sweep.h"
 
 #define ROW_H 24  // the 21 px line plus room for the highlight
 #define TITLE_H 28
@@ -55,24 +56,25 @@ int preset_list_row_at(const preset_list_t *list, int x, int y) {
 
 // Home and the check menu: full-width buttons down the screen.
 #define MENU_TOP 40
-#define MENU_H 48
-#define MENU_STEP 58
+// Up to four buttons are tall; Home's six are shorter, so all of them fit without scrolling.
+static int menu_h(unsigned count) { return count > 4 ? 38 : 48; }
+static int menu_step(unsigned count) { return count > 4 ? 46 : 58; }
 
 void draw_menu(const char *title, const char *const *labels, unsigned count, unsigned focus) {
   gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
   gfx_text(4, 4, title, &font_body, COLOR_WHITE);
   for (unsigned i = 0; i < count; i++) {
-    const int y = MENU_TOP + (int)i * MENU_STEP;
-    gfx_fill(8, y, SCREEN_W - 16, MENU_H, i == focus ? COLOR_SELECTED : COLOR_BUTTON);
-    gfx_text((SCREEN_W - gfx_text_width(labels[i], &font_body)) / 2, y + (MENU_H - font_body.height) / 2,
+    const int y = MENU_TOP + (int)i * menu_step(count);
+    gfx_fill(8, y, SCREEN_W - 16, menu_h(count), i == focus ? COLOR_SELECTED : COLOR_BUTTON);
+    gfx_text((SCREEN_W - gfx_text_width(labels[i], &font_body)) / 2, y + (menu_h(count) - font_body.height) / 2,
              labels[i], &font_body, COLOR_WHITE);
   }
 }
 
 int menu_button_at(unsigned count, int x, int y) {
   if (x < 8 || x >= SCREEN_W - 8 || y < MENU_TOP) return -1;
-  const unsigned i = (unsigned)(y - MENU_TOP) / MENU_STEP;
-  return i < count && (y - MENU_TOP) % MENU_STEP < MENU_H ? (int)i : -1;
+  const unsigned i = (unsigned)(y - MENU_TOP) / (unsigned)menu_step(count);
+  return i < count && (y - MENU_TOP) % menu_step(count) < menu_h(count) ? (int)i : -1;
 }
 
 // Text built into a buffer without the C library's printf (it needs a heap the NanoVNA doesn't have).
@@ -392,13 +394,17 @@ void draw_tune_update(unsigned preset, const tune_t *tune, tune_view_t *shown, b
 bool tune_back_at(int x, int y) { return on_button(0, x, y); }
 
 // Charts.
+static int chart_x(uint32_t from, uint32_t to, uint32_t hz) {
+  if (hz < from) hz = from;
+  if (hz > to) hz = to;
+  return CHART_LEFT + (int)(((uint64_t)(hz - from) * (uint64_t)(CHART_RIGHT - CHART_LEFT) + (to - from) / 2) / (to - from));
+}
+
 int chart_band_x(unsigned preset, uint32_t hz) {
   const preset_t *p = &presets[preset < PRESET_COUNT ? preset : 0];
   uint32_t from, to;
   tune_graph_range(p->start, p->stop, p->low, p->high, &from, &to);
-  if (hz < from) hz = from;
-  if (hz > to) hz = to;
-  return CHART_LEFT + (int)(((uint64_t)(hz - from) * (uint64_t)(CHART_RIGHT - CHART_LEFT) + (to - from) / 2) / (to - from));
+  return chart_x(from, to, hz);
 }
 
 int chart_swr_y(float swr, unsigned top) {
@@ -484,13 +490,10 @@ static void chart_labels(const chart_view_t *v) {
       gfx_text(CHART_LEFT - 4 - gfx_text_width(text, &font_body), y, text, &font_body, COLOR_WHITE);
     }
   }
-  const preset_t *p = &presets[v->preset < PRESET_COUNT ? v->preset : 0];
-  // The band's edges under the graph's corners.
+  // The band's edges (or a Home chart's ends) under the graph's corners.
   char high[12];
-  uint32_t from, to;
-  tune_graph_range(p->start, p->stop, p->low, p->high, &from, &to);
-  format_mhz(text, sizeof text, from);
-  format_mhz(high, sizeof high, to);
+  format_mhz(text, sizeof text, v->from);
+  format_mhz(high, sizeof high, v->to);
   gfx_text(CHART_LEFT, CHART_BOTTOM + 4, text, &font_body, COLOR_BAND);
   gfx_text(CHART_RIGHT + 1 - gfx_text_width(high, &font_body), CHART_BOTTOM + 4, high, &font_body, COLOR_BAND);
 }
@@ -571,37 +574,82 @@ void chart_view(const ui_state_t *ui, chart_view_t *v) {
   const tune_t *t = &ui->tune;
   char line[32], value[8], *q, *end = line + sizeof line;
   for (int i = 0; i < CHART_SLOTS; i++) chart_slot(&v->slot[i], 0, 0, "", &font_body, COLOR_WHITE);
+  v->any = ui->screen == SCREEN_SWEEP;
+  // The sweep and what the SWR graph spans: a band's, or all of a Home chart's.
+  uint32_t start = p->start, stop = p->stop;
+  if (v->any) { start = v->from = ui->sweep.start; stop = v->to = ui->sweep.stop; }
+  else tune_graph_range(p->start, p->stop, p->low, p->high, &v->from, &v->to);
+  if (v->any && start >= stop) stop = start + 1;  // never: the setup keeps them apart; no division by 0 if so
   v->preset = (uint8_t)preset;
   v->smith = ui->smith;
   v->focus = (uint8_t)ui->focus;
   v->antenna = preset < ANTENNA_PRESETS && ui->antenna[preset] < ANTENNA_TYPES ? ui->antenna[preset] : ANTENNA_DIPOLE;
   v->count = (uint8_t)(t->count < 2 ? 0 : t->count);
   v->top = (uint8_t)(t->top ? t->top : 5);
-  chart_slot(&v->slot[0], 4, 4, p->name, &font_body, COLOR_WHITE);
   uint32_t low, high;
-  if (restricted_overlap(p->start, p->stop, &low, &high))
-    chart_slot(&v->slot[1], SCREEN_W - 4 - gfx_text_width("Restricted band", &font_body), 4, "Restricted band",
-               &font_body, COLOR_NOTICE);
+  if (v->any) {  // the range as the title; a restricted one's notice on the bottom line (the title is long)
+    char hz[16];
+    q = line;
+    format_hz(hz, sizeof hz, start); put(&q, end, hz); put(&q, end, "-");
+    format_hz(hz, sizeof hz, stop); put(&q, end, hz);
+    chart_slot(&v->slot[0], 4, 4, line, &font_body, COLOR_WHITE);
+    if (restricted_overlap(start, stop, &low, &high))
+      chart_slot(&v->slot[1], 4, 254, "Restricted band: keep it brief", &font_body, COLOR_NOTICE);
+  } else {
+    chart_slot(&v->slot[0], 4, 4, p->name, &font_body, COLOR_WHITE);
+    if (restricted_overlap(p->start, p->stop, &low, &high))
+      chart_slot(&v->slot[1], SCREEN_W - 4 - gfx_text_width("Restricted band", &font_body), 4, "Restricted band",
+                 &font_body, COLOR_NOTICE);
+  }
   bool any = false;
   for (unsigned i = 0; i < v->count; i++) {
-    const uint32_t hz = tune_hz(p->start, p->stop, v->count, i);
-    int x = chart_band_x(preset, hz), y = chart_swr_y(tune_swr(t->gamma[i]), v->top);
+    const uint32_t hz = tune_hz(start, stop, v->count, i);
+    int x = chart_x(v->from, v->to, hz), y = chart_swr_y(tune_swr(t->gamma[i]), v->top);
     if (ui->smith && !chart_smith_point(t->gamma[i], &x, &y)) y = -1;
     v->x[i] = (uint8_t)x;
     v->y[i] = y < 0 ? CHART_NONE : (uint8_t)y;
     any |= y >= 0;
   }
-  v->cursor = CHART_NONE;  // only in the band: the controls keep it there
+  v->cursor = CHART_NONE;  // only on the graph: the controls keep it there
   if (t->cursor < v->count) {
-    const uint32_t hz = tune_hz(p->start, p->stop, v->count, t->cursor);
-    uint32_t from, to;
-    tune_graph_range(p->start, p->stop, p->low, p->high, &from, &to);
-    if (hz >= from && hz <= to) v->cursor = (uint8_t)t->cursor;
+    const uint32_t hz = tune_hz(start, stop, v->count, t->cursor);
+    if (hz >= v->from && hz <= v->to) v->cursor = (uint8_t)t->cursor;
   }
-  if (!ui->smith) chart_crop_to_band(v, p);
+  if (!ui->smith && !v->any) chart_crop_to_band(v, p);
   if (v->count == 0) { chart_slot(&v->slot[3], 4, 48, "Sweeping...", &font_body, COLOR_WHITE); return; }
   dip_t dip = tune_dip(t->gamma, v->count);
   if (!any || !dip.found) { chart_slot(&v->slot[3], 4, 48, "No reading", &font_body, COLOR_NOTICE); return; }
+  if (v->any) {  // one line for the best; the cursor's two where a band's big value is
+    char hz[16];
+    format_swr(value, sizeof value, dip.swr);
+    q = line;
+    put(&q, end, "Best SWR ");
+    put(&q, end, value);
+    if (dip.swr < 9.995f) {
+      put(&q, end, " at ");
+      format_hz(hz, sizeof hz, tune_hz(start, stop, v->count, dip.index));
+      put(&q, end, hz);
+    }
+    chart_slot(&v->slot[2], 4, 26, line, &font_body, dip.swr < 1.5f ? COLOR_GOOD : dip.swr <= 3.0f ? COLOR_OK : COLOR_POOR);
+    if (t->cursor >= v->count) return;
+    q = line;
+    put(&q, end, "Cursor ");
+    format_hz(hz, sizeof hz, tune_hz(start, stop, v->count, t->cursor));
+    put(&q, end, hz);
+    chart_slot(&v->slot[4], 4, 52, line, &font_body, COLOR_NOTICE);
+    char z[24];
+    q = line;
+    if (format_swr(value, sizeof value, tune_swr(t->gamma[t->cursor])) && format_impedance(z, sizeof z, t->gamma[t->cursor])) {
+      put(&q, end, "SWR ");
+      put(&q, end, value);
+      put(&q, end, "  ");
+      put(&q, end, z);
+    } else {
+      put(&q, end, "No reading here");
+    }
+    chart_slot(&v->slot[5], 4, 74, line, &font_body, COLOR_WHITE);
+    return;
+  }
   // The headline: where the best SWR is, then its value big.
   format_swr(value, sizeof value, dip.swr);
   q = line;
@@ -656,12 +704,14 @@ static const char *const antenna_names[ANTENNA_TYPES] = {"Dipole", "Vertical", "
 static void chart_buttons(const chart_view_t *v) {
   button(5, "Back", v->focus == CHART_FOCUS_BACK);
   button(6, v->smith ? "SWR" : "Smith", v->focus == CHART_FOCUS_SWITCH);
+  if (v->any) return;  // no band to trim toward: no antenna type
   button(7, antenna_names[v->antenna < ANTENNA_TYPES ? v->antenna : 0], v->focus == CHART_FOCUS_TYPE);
 }
 
 void draw_chart_view(const chart_view_t *before, const chart_view_t *now) {
   // Another chart or scale: start over (a press did it, or the reading changed a lot).
-  if (before && (before->smith != now->smith || before->top != now->top)) before = NULL;
+  if (before && (before->smith != now->smith || before->top != now->top || before->any != now->any ||
+                 before->from != now->from || before->to != now->to)) before = NULL;
   if (!before) {
     gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
     chart_labels(now);
@@ -802,6 +852,35 @@ int setup_touch_at(int x, int y) {
   if (on_button(1, x, y)) return SETUP_FOCUS_START;
   if (x < 0 || x >= SCREEN_W || y < SETUP_ROW_Y || y >= SETUP_ROW_Y + 2 * SETUP_ROW_H) return -1;
   return (y - SETUP_ROW_Y) / SETUP_ROW_H == 0 ? SETUP_FOCUS_FIRST : SETUP_FOCUS_SECOND;
+}
+
+// Home's charts' setup: three rows, then what's special about the range: harmonics, a restricted band.
+void draw_sweep_setup(const ui_state_t *ui) {
+  const sweep_t *s = &ui->sweep;
+  char start[16], stop[16], step[16];
+  format_hz(start, sizeof start, s->start);
+  format_hz(stop, sizeof stop, s->stop);
+  format_hz(step, sizeof step, sweep_step_hz(s->step));
+  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+  gfx_text(4, 4, ui->smith ? "Smith chart" : "SWR chart", &font_body, COLOR_WHITE);
+  setup_row(SWEEP_START, "Start", start, ui->focus == SWEEP_START);
+  setup_row(SWEEP_STOP, "Stop", stop, ui->focus == SWEEP_STOP);
+  setup_row(SWEEP_STEP, "Step", step, ui->focus == SWEEP_STEP);
+  const int below = SETUP_ROW_Y + 3 * SETUP_ROW_H + 8;
+  if (sweep_harmonics(s)) {
+    gfx_text(4, below, "Above 300 MHz it measures on", &font_body, COLOR_NOTICE);
+    gfx_text(4, below + LINE_H, "harmonics: weaker, noisier", &font_body, COLOR_NOTICE);
+  }
+  restricted_notice(below + 2 * LINE_H + 8, s->start, s->stop);
+  button(0, "Back", ui->focus == SWEEP_FOCUS_BACK);
+  button(1, "Chart", ui->focus == SWEEP_FOCUS_CHART);
+}
+
+int sweep_setup_touch_at(int x, int y) {
+  if (on_button(0, x, y)) return SWEEP_FOCUS_BACK;
+  if (on_button(1, x, y)) return SWEEP_FOCUS_CHART;
+  if (x < 0 || x >= SCREEN_W || y < SETUP_ROW_Y || y >= SETUP_ROW_Y + 3 * SETUP_ROW_H) return -1;
+  return (y - SETUP_ROW_Y) / SETUP_ROW_H;
 }
 
 static void put_ohms(char **p, char *end, unsigned ratio, unsigned i) {

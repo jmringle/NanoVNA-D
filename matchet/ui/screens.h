@@ -72,7 +72,8 @@ typedef struct {
   tune_slot_t slot[CHART_SLOTS];
   uint8_t x[TUNE_POINTS], y[TUNE_POINTS];
   uint8_t count, cursor, top, focus, preset, antenna;
-  bool smith;
+  bool smith, any;     // any: Home's chart over any range (no band, no antenna type)
+  uint32_t from, to;   // what the SWR graph spans, Hz
 } chart_view_t;
 enum { CHART_FOCUS_CURSOR, CHART_FOCUS_BACK, CHART_FOCUS_SWITCH, CHART_FOCUS_TYPE };
 
@@ -97,6 +98,10 @@ int check_touch_at(unsigned count, int x, int y);  // a row, or CHECK_FOCUS_BACK
 
 // A test's setup: two options turned knob style, what to connect, the restricted-band rule, Back and Start.
 enum { SETUP_FOCUS_FIRST, SETUP_FOCUS_SECOND, SETUP_FOCUS_BACK, SETUP_FOCUS_START };
+// Home's charts' setup: rows Start, Stop, Step (sweep.h's SWEEP_START ...), then these buttons.
+enum { SWEEP_FOCUS_BACK = 3, SWEEP_FOCUS_CHART = 4 };
+int sweep_setup_touch_at(int x, int y);  // a row or SWEEP_FOCUS_, or -1
+void draw_sweep_setup(const ui_state_t *ui);
 int setup_touch_at(int x, int y);  // a SETUP_FOCUS_, or -1
 
 // The transformer test: the setup (the ratio, the resistor), then the live result.

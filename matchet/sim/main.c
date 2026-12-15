@@ -7,6 +7,7 @@
 #include "../ui/screens.h"
 #include "../ui/transformer.h"
 #include "../ui/cable.h"
+#include "../ui/sweep.h"
 #include <math.h>
 #include "../ui/ui.h"
 #include "../tables.h"
@@ -304,6 +305,69 @@ static unsigned cable(const char *folder) {
 }
 
 // Every path so far, with the jog alone: down the list, opening each preset and coming back.
+// Home's charts over any range (criterion 8): Home with six buttons, the setup with each option and button
+// lit, a limit hit, the harmonics line, a restricted range, then both charts for a few ranges, with the
+// cursor at each end, on a reading and on none.
+static unsigned sweep_charts(const char *folder) {
+  static const sweep_t ranges[] = {
+    {7000000, 7300000, 1},                  // 40 m: no notices
+    {50000, 900000000, 3},                  // the first range: restricted, harmonics
+    {SWEEP_MIN_HZ, SWEEP_MIN_HZ + 1000, 0}, // the narrowest at the bottom
+    {2698999000u, SWEEP_MAX_HZ, 0},         // long values at the top
+    {999000, 2699999000u, 0},               // the longest title
+  };
+  ui_state_t ui;
+  char name[64];
+  float g[TUNE_POINTS][2];
+  unsigned shots = 0;
+  controls_init(&ui, &sim_ops);
+  for (unsigned i = 0; i < 4; i++) right(&ui);
+  shot(&ui, folder, "sweep-home-swr"); shots++;
+  right(&ui);
+  shot(&ui, folder, "sweep-home-smith"); shots++;
+  for (unsigned smith = 0; smith < 2; smith++) {
+    controls_init(&ui, &sim_ops);
+    for (unsigned i = 0; i < 4 + smith; i++) right(&ui);
+    press(&ui);
+    for (unsigned f = 0; f < 5; f++) {  // Start, Stop, Step, then Chart, then left to Back
+      snprintf(name, sizeof name, "sweep-setup-%u-focus-%u", smith, f); shot(&ui, folder, name); shots++;
+      if (f < 3) press(&ui); else controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
+    }
+  }
+  controls_event(&ui, (ui_event_t){.kind = UI_LEFT});  // Start
+  for (unsigned i = 0; i < 3; i++) controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
+  shot(&ui, folder, "sweep-setup-limit"); shots++;
+  for (unsigned r = 0; r < sizeof ranges / sizeof ranges[0]; r++) {
+    for (unsigned smith = 0; smith < 2; smith++) {
+      ui.screen = SCREEN_SWEEP_SETUP;
+      ui.smith = smith;
+      ui.sweep = ranges[r];
+      ui.focus = SWEEP_FOCUS_CHART;
+      snprintf(name, sizeof name, "sweep-%u-%u-setup", r, smith); shot(&ui, folder, name); shots++;
+      press(&ui);
+      snprintf(name, sizeof name, "sweep-%u-%u-waiting", r, smith); shot(&ui, folder, name); shots++;
+      for (unsigned i = 0; i < TUNE_POINTS; i++) {  // a dip a third of the way, reactive away from it
+        const float d = fabsf((float)i - 33.0f) / 110.0f;
+        g[i][0] = d * 0.6f; g[i][1] = i % 17 == 5 ? NAN : d * 0.7f - 0.2f;
+      }
+      controls_sweep(&ui, (const float (*)[2])g, TUNE_POINTS);
+      snprintf(name, sizeof name, "sweep-%u-%u-middle", r, smith); shot(&ui, folder, name); shots++;
+      for (unsigned i = 0; i < 60; i++) controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
+      snprintf(name, sizeof name, "sweep-%u-%u-start", r, smith); shot(&ui, folder, name); shots++;
+      for (unsigned i = 0; i < 5; i++) right(&ui);  // point 5: no reading
+      snprintf(name, sizeof name, "sweep-%u-%u-no-reading", r, smith); shot(&ui, folder, name); shots++;
+      for (unsigned i = 0; i < 120; i++) right(&ui);
+      snprintf(name, sizeof name, "sweep-%u-%u-end", r, smith); shot(&ui, folder, name); shots++;
+      for (unsigned i = 0; i < TUNE_POINTS; i++) { g[i][0] = 0.995f; g[i][1] = 0.05f; }  // nothing attached
+      controls_sweep(&ui, (const float (*)[2])g, TUNE_POINTS);
+      snprintf(name, sizeof name, "sweep-%u-%u-open", r, smith); shot(&ui, folder, name); shots++;
+      press(&ui);  // Back lit
+      snprintf(name, sizeof name, "sweep-%u-%u-back", r, smith); shot(&ui, folder, name); shots++;
+    }
+  }
+  return shots;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) { fprintf(stderr, "usage: sim <output folder>\n"); return 2; }
   ui_state_t ui;
@@ -340,6 +404,7 @@ int main(int argc, char **argv) {
   screens += check(CHECK_HF, argv[1]) + check(CHECK_VHF, argv[1]);
   screens += transformer(argv[1]);
   screens += cable(argv[1]);
+  screens += sweep_charts(argv[1]);
   printf("%s: %u screens\n", failures ? "FAILED" : "ok", screens);
   return failures ? 1 : 0;
 }

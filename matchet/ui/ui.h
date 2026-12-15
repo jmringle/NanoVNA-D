@@ -13,7 +13,8 @@ typedef enum { ANTENNA_DIPOLE, ANTENNA_VERTICAL, ANTENNA_EFHW, ANTENNA_OTHER, AN
 #define ANTENNA_PRESETS 32  // room for every preset (tables.h's PRESET_COUNT; the chart test checks it)
 
 typedef enum { SCREEN_HOME, SCREEN_CHECK_MENU, SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_TUNE, SCREEN_CHART, SCREEN_CHECK,
-               SCREEN_TRANSFORMER_SETUP, SCREEN_TRANSFORMER, SCREEN_CABLE_SETUP, SCREEN_CABLE } screen_t;
+               SCREEN_TRANSFORMER_SETUP, SCREEN_TRANSFORMER, SCREEN_CABLE_SETUP, SCREEN_CABLE,
+               SCREEN_SWEEP_SETUP, SCREEN_SWEEP } screen_t;
 typedef enum { UI_LEFT, UI_RIGHT, UI_PRESS, UI_TOUCH } ui_event_kind_t;
 typedef struct { ui_event_kind_t kind; int x, y; } ui_event_t;  // x, y: a touch, portrait screen pixels
 
@@ -79,6 +80,12 @@ typedef struct {
   uint16_t loss[4];    // one way at 7, 14, 28, 50 MHz, hundredths of a dB (CABLE_LOSS_NONE)
 } cable_t;
 
+// Home's charts over any range (sweep.h): kept while the NanoVNA is on, never saved.
+typedef struct {
+  uint32_t start, stop;  // Hz
+  uint8_t step;          // sweep_step_hz's
+} sweep_t;
+
 typedef struct {
   screen_t screen;
   unsigned selected;     // the preset, an index into presets[] (tables.h)
@@ -90,11 +97,12 @@ typedef struct {
   bool saved;            // the done screen: saved, or not
   tune_t tune;           // the last sweep, for Tune Mode and Charts
   uint8_t antenna[ANTENNA_PRESETS];  // Charts: each preset's antenna type, for the trim in inches
-  bool smith;            // Charts: the Smith chart, not the SWR graph
+  bool smith;            // Charts: the Smith chart, not the SWR graph (Home's charts too)
   bool list_back;        // the preset list: its Back row highlighted, not the preset
   check_t check;         // Antenna Check
   transformer_t transformer;  // the transformer test
   cable_t cable;              // the cable check
+  sweep_t sweep;              // Home's charts: their range
   const nanovna_ops_t *ops;
 } ui_state_t;
 

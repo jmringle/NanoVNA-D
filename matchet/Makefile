@@ -5,10 +5,10 @@ CC ?= cc
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=undefined -fno-sanitize-recover=all
 OUT ?= build
 LDLIBS = -lm  # the cable check's atan2f and log10f: Linux keeps them in libm, macOS in libc
-UI = ui/gfx.c ui/font_body.c ui/screens.c ui/controls.c ui/cal_ranges.c ui/tune.c ui/check.c ui/transformer.c ui/cable.c ui/font_big.c tables.c restricted.c
+UI = ui/gfx.c ui/font_body.c ui/screens.c ui/controls.c ui/cal_ranges.c ui/tune.c ui/check.c ui/transformer.c ui/cable.c ui/sweep.c ui/font_big.c tables.c restricted.c
 
-.PHONY: test sim-test tables-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test cable-test fast-math-test sim
-test: tables-test sim-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test cable-test fast-math-test
+.PHONY: test sim-test tables-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test cable-test sweep-test fast-math-test sim
+test: tables-test sim-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test cable-test sweep-test fast-math-test
 
 tables-test:
 	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_tables tests/test_tables.c restricted.c tables.c && $(OUT)/test_tables
@@ -37,13 +37,16 @@ transformer-test:
 cable-test:
 	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_cable tests/test_cable.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_cable
 
+sweep-test:
+	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_sweep tests/test_sweep.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_sweep
+
 # The screens' code as the NanoVNA builds it: NanoVNA-D's Makefile adds -ffast-math, under which the
 # compiler may assume no number is ever NaN or infinite and drop checks for them. The tests themselves
 # build as usual, so they can still hand the screens such values, as a bad reading would.
 fast-math-test:
 	mkdir -p $(OUT)/fast-math
 	cd $(OUT)/fast-math && $(CC) $(CFLAGS) -ffast-math -c $(addprefix $(CURDIR)/,$(UI))
-	for t in tune chart check transformer cable controls wizard; do \
+	for t in tune chart check transformer cable sweep controls wizard; do \
 	  $(CC) $(CFLAGS) -o $(OUT)/fast-math/test_$$t tests/test_$$t.c sim/sim.c $(OUT)/fast-math/*.o $(LDLIBS) || exit 1; \
 	  echo "fast math:"; $(OUT)/fast-math/test_$$t || exit 1; \
 	done
