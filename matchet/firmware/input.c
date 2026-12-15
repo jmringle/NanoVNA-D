@@ -442,9 +442,20 @@ _Static_assert(SWEEP_HARMONICS_HZ == FREQUENCY_THRESHOLD, "the harmonics line st
 // Settings' touch calibration: NanoVNA-D's crosses, then saved to the settings area as its Config, Save does
 // (config_save: never the calibration slots or the program). The touchcal USB command leaves the saving to
 // saveconfig, as in NanoVNA-D.
+// A tap on Touch calibration starts it while the finger is still down (Matchet acts on the press): without
+// waiting for that finger to lift, the first cross took the tap's lift as its touch (found on the unit
+// 2026-12-15). ui.c's menus wait for the lift too. A result that can't be right (ui/cal_check.c) isn't kept.
 static void touch_cal_and_save(void) {
+  int16_t before[4];
+  memcpy(before, config._touch_cal, sizeof before);
+  while (touch_check() == EVT_TOUCH_DOWN) chThdSleepMilliseconds(10);  // ends at the lift (or at once: the jog)
   ui_touch_cal_exec();
-  config_save();
+  if (touch_cal_ok(config._touch_cal)) {
+    config_save();
+    return;
+  }
+  memcpy(config._touch_cal, before, sizeof before);
+  ui_message_box("Touch calibration not kept", "Touch each cross: try again", 2500);
 }
 
 // The calibration wizard (ui/controls.c), with NanoVNA-D's own calibration code: cal_collect measures a

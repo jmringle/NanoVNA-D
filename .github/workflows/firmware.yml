@@ -67,14 +67,18 @@ jobs:
             exit 1
           fi
       # The SD card is left out of Matchet's build unless asked for (MATCHET_SD=1): built so it keeps compiling.
-      # It's opt-in, so not fitting is a warning, not a failure.
+      # It's opt-in, so not fitting is a warning, not a failure. Too big, the linker makes no file at all
+      # ("region `flash0' overflowed by N bytes"): that's the warning; any other error still fails.
       - name: Matchet build with the SD card (MATCHET_SD=1)
         run: |
-          make TARGET=F072 MATCHET_UI=1 MATCHET_SD=1 BUILDDIR=build-matchet-sd -j"$(nproc)"
-          size=$(stat -c %s build-matchet-sd/H.bin)
-          echo "Matchet H.bin with the SD card: $size of 98304 bytes ($((98304 - size)) left)"
-          if [ "$size" -gt 98304 ]; then
-            echo "::warning::Matchet with the SD card (MATCHET_SD=1) is $size bytes, over the 96 KB program area: don't install it"
+          if make TARGET=F072 MATCHET_UI=1 MATCHET_SD=1 BUILDDIR=build-matchet-sd -j"$(nproc)" > sd-build.log 2>&1; then
+            size=$(stat -c %s build-matchet-sd/H.bin)
+            echo "Matchet H.bin with the SD card: $size of 98304 bytes ($((98304 - size)) left)"
+          elif over=$(grep -o "overflowed by [0-9]* bytes" sd-build.log | head -1) && [ -n "$over" ]; then
+            echo "::warning::Matchet with the SD card (MATCHET_SD=1) doesn't fit the program area: $over"
+          else
+            cat sd-build.log
+            exit 1
           fi
         env:
           SOURCE_DATE_EPOCH: "1755463033"

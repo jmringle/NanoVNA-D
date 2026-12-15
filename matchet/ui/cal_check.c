@@ -39,3 +39,9 @@ int cal_pick_slot(uint32_t start, uint32_t stop, const cal_slot_t *slots, unsign
   }
   return best;
 }
+
+bool touch_cal_ok(const int16_t cal[4]) {
+  for (int i = 0; i < 4; i++)
+    if (cal[i] < 0 || cal[i] > 4095) return false;
+  return cal[2] - cal[0] >= TOUCH_CAL_MIN_SPAN && cal[3] - cal[1] >= TOUCH_CAL_MIN_SPAN;
+}

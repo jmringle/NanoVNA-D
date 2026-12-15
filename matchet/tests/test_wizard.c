@@ -359,7 +359,22 @@ static void the_slot_for_a_sweep(void) {
   CHECK(cal_pick_slot(50000000, 80000000, slots, 5) == -1, "across two ranges: none");
 }
 
+// Settings' touch calibration (Settings criterion 7): a result that can't be right isn't kept. NanoVNA-D's
+// default for the 2.8" panel is {530, 795, 3460, 3350} (nanovna.h DEFAULT_TOUCH_CONFIG), raw 0..4095.
+static void a_touch_calibration_that_cant_be_right(void) {
+  CHECK(touch_cal_ok((const int16_t[4]){530, 795, 3460, 3350}), "NanoVNA-D's default: kept");
+  CHECK(touch_cal_ok((const int16_t[4]){1600, 1800, 2600, 2800}), "1000 counts each way: kept");
+  CHECK(!touch_cal_ok((const int16_t[4]){1600, 1800, 2599, 2800}), "999 across: not kept");
+  CHECK(!touch_cal_ok((const int16_t[4]){1600, 1800, 2600, 2799}), "999 down: not kept");
+  CHECK(!touch_cal_ok((const int16_t[4]){2100, 2400, 600, 3300}), "a button mid-screen, then a corner: not kept");
+  CHECK(!touch_cal_ok((const int16_t[4]){3460, 3350, 530, 795}), "the corners swapped: not kept");
+  CHECK(!touch_cal_ok((const int16_t[4]){2000, 2000, 2000, 2000}), "the same point twice: not kept");
+  CHECK(!touch_cal_ok((const int16_t[4]){-5, 795, 3460, 3350}), "under 0: not a reading");
+  CHECK(!touch_cal_ok((const int16_t[4]){530, 795, 4096, 3350}), "over 4095: not a reading");
+}
+
 int main(void) {
+  a_touch_calibration_that_cant_be_right();
   the_thru_step();
   the_slot_and_the_calibration_in_use();
   the_raw_checks();

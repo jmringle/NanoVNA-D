@@ -285,6 +285,15 @@ static void settings(void) {
   CHECK(!on_screen(&ui, "Settings"), "neither function: no Settings");
 }
 
+// Settings criterion 7: the message when a touch calibration isn't kept fits, whole.
+static void touch_calibration_not_kept(void) {
+  char why[160];
+  sim_clear();
+  draw_message("Touch calibration not kept", "Touch each cross: try again");
+  CHECK(sim_check(why, sizeof why), "fits (%s)", why);
+  CHECK(drawn("Touch calibration not kept") && drawn("Touch each cross: try again"), "both lines whole, not cut off");
+}
+
 static void power_on_screen(void) {
   char why[160];
   sim_clear();
@@ -306,6 +315,7 @@ int main(void) {
   battery_on_home();
   power_on_screen();
   settings();
+  touch_calibration_not_kept();
   printf("%s\n", failures ? "FAILED" : "ok: controls tests");
   return failures ? 1 : 0;
 }

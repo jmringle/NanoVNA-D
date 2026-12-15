@@ -22,4 +22,10 @@ typedef struct { bool saved; uint32_t start, stop; } cal_slot_t;
 // The saved slot whose range covers start..stop, the narrowest if several do; -1 if none.
 int cal_pick_slot(uint32_t start, uint32_t stop, const cal_slot_t *slots, unsigned count);
 
+// Settings' touch calibration: the raw panel readings at NanoVNA-D's two crosses (x1, y1, x2, y2; the ADC's
+// 0..4095). Kept only if each is a reading and the second is at least TOUCH_CAL_MIN_SPAN past the first
+// both ways: a touch that wasn't on its cross (a button's tap, the same spot twice) gives far less.
+#define TOUCH_CAL_MIN_SPAN 1000
+bool touch_cal_ok(const int16_t cal[4]);
+
 #endif
