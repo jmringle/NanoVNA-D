@@ -140,6 +140,10 @@ void draw_cable(const ui_state_t *ui);
 void draw_cable_update(const ui_state_t *ui, cable_shown_t *shown, bool on_lcd);  // as draw_chart_update
 int cable_button_at(int x, int y);  // CABLE_FOCUS_BACK or _SWITCH, or -1
 
+// Redrawing the same screen, still on the LCD (firmware/input.c knows): repaint only what changed since it
+// was last drawn, never blanking the whole screen first (that flashes). Off: draw it whole. The list, Home's
+// and the check's menus and the setups take it; other screens always draw whole.
+void screens_keep(bool keep);
 void format_mhz(char *out, size_t size, uint32_t hz);  // 6785500 is "6.7855", 108000000 is "108"
 
 void draw_message(const char *header, const char *text);  // either may be NULL; cut to fit the screen

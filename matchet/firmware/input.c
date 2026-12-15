@@ -464,9 +464,9 @@ void draw_all(void) {
   } else if (state.screen == SCREEN_CABLE) {
     draw_cable_update(&state, &shown.cable, view_on_lcd);
   } else {
+    screens_keep(view_on_lcd);  // the same screen still on the LCD: repaint what changed, without a flash
     controls_draw(&state);
-    view_on_lcd = false;
-    return;
+    screens_keep(false);
   }
   view_on_lcd = true;
 }

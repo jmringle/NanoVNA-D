@@ -10,7 +10,13 @@ static sim_text_t texts[MAX_TEXTS];
 static unsigned text_count;
 static bool too_many;  // more text than recorded: reported by sim_check
 
+static unsigned long largest_fill, changes;
+void sim_reset_painted(void) { largest_fill = changes = 0; }
+unsigned long sim_changes(void) { return changes; }
+unsigned long sim_largest_fill(void) { return largest_fill; }
+
 void sim_clear(void) {
+  sim_reset_painted();
   memset(screen, 0, sizeof screen);
   text_count = 0;
   too_many = false;
@@ -29,8 +35,12 @@ const sim_text_t *sim_texts(void) { return texts; }
 unsigned sim_text_count(void) { return text_count; }
 
 void gfx_fill(int x, int y, int w, int h, color_t color) {
+  if (w > 0 && h > 0 && (unsigned long)w * (unsigned long)h > largest_fill) largest_fill = (unsigned long)w * (unsigned long)h;
   for (int row = y < 0 ? 0 : y; row < y + h && row < SCREEN_H; row++)
-    for (int col = x < 0 ? 0 : x; col < x + w && col < SCREEN_W; col++) screen[row][col] = color;
+    for (int col = x < 0 ? 0 : x; col < x + w && col < SCREEN_W; col++) {
+      changes += screen[row][col] != color;
+      screen[row][col] = color;
+    }
 }
 
 void gfx_text_drawn(int x, int y, int w, int h, const char *text) {

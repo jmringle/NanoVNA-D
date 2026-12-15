@@ -24,6 +24,35 @@ static const struct { int x, y, w; } buttons[9] = {
   {8, SCREEN_H - 120, 224},
 };
 
+// Redrawing the same screen (screens_keep): each part (a title, a row, a button, a block of notes) has a
+// fingerprint of what it shows; only a part whose fingerprint changed is painted, over its own background,
+// so nothing goes black between one frame and the next. Drawing whole records the fingerprints.
+static bool keep;
+void screens_keep(bool on) { keep = on; }
+#define PARTS 16
+static uint32_t part_sig[PARTS];
+static uint32_t sig_text(uint32_t h, const char *s) {  // FNV-1a, the text and its end
+  while (*s) h = (h ^ (uint8_t)*s++) * 16777619u;
+  return h * 16777619u;
+}
+static uint32_t sig_num(uint32_t h, uint32_t v) {
+  for (int i = 0; i < 4; i++, v >>= 8) h = (h ^ (v & 0xff)) * 16777619u;
+  return h;
+}
+#define SIG_START 2166136261u
+static bool part_changed(unsigned i, uint32_t sig) {
+  const bool changed = !keep || part_sig[i] != sig;
+  part_sig[i] = sig;
+  return changed;
+}
+static void clear_screen(void) { if (!keep) gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK); }
+// A screen's title, part 0.
+static void title(const char *text) {
+  if (!part_changed(0, sig_text(SIG_START, text))) return;
+  if (keep) gfx_fill(0, 0, SCREEN_W, TITLE_H, COLOR_BLACK);
+  gfx_text(4, 4, text, &font_body, COLOR_WHITE);
+}
+
 static unsigned list_rows(void) { return (SCREEN_H - TITLE_H) / ROW_H; }
 
 // The first row shown: the list scrolls just enough to keep the highlighted one on screen.
@@ -37,14 +66,16 @@ static unsigned highlighted_row(const preset_list_t *list) {
 
 // The preset list: a title, the Back row, then one row per preset.
 void draw_preset_list(const preset_list_t *list) {
-  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
-  gfx_text(4, 4, "Presets", &font_body, COLOR_WHITE);
+  clear_screen();
+  title("Presets");
   const unsigned lit = highlighted_row(list), top = list_top(lit);
-  for (unsigned r = top; r < PRESET_COUNT + 1 && r < top + list_rows(); r++) {
-    int y = TITLE_H + (int)(r - top) * ROW_H;
-    if (r == lit) gfx_fill(0, y, SCREEN_W, ROW_H, COLOR_SELECTED);
-    gfx_text(8, y + (ROW_H - font_body.height) / 2, r ? presets[r - 1].name : "Back", &font_body,
-             r ? COLOR_WHITE : COLOR_BAND);
+  for (unsigned shown = 0; shown < list_rows() && 1 + shown < PARTS; shown++) {  // parts 1 ...: the rows on screen
+    const unsigned r = top + shown;
+    const char *name = r >= PRESET_COUNT + 1 ? "" : r ? presets[r - 1].name : "Back";
+    if (!part_changed(1 + shown, sig_num(sig_text(SIG_START, name), r == lit))) continue;
+    const int y = TITLE_H + (int)shown * ROW_H;
+    gfx_fill(0, y, SCREEN_W, ROW_H, r == lit ? COLOR_SELECTED : COLOR_BLACK);
+    gfx_text(8, y + (ROW_H - font_body.height) / 2, name, &font_body, r ? COLOR_WHITE : COLOR_BAND);
   }
 }
 
@@ -60,10 +91,11 @@ int preset_list_row_at(const preset_list_t *list, int x, int y) {
 static int menu_h(unsigned count) { return count > 4 ? 38 : 48; }
 static int menu_step(unsigned count) { return count > 4 ? 46 : 58; }
 
-void draw_menu(const char *title, const char *const *labels, unsigned count, unsigned focus) {
-  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
-  gfx_text(4, 4, title, &font_body, COLOR_WHITE);
-  for (unsigned i = 0; i < count; i++) {
+void draw_menu(const char *heading, const char *const *labels, unsigned count, unsigned focus) {
+  clear_screen();
+  title(heading);
+  for (unsigned i = 0; i < count && 1 + i < PARTS; i++) {  // parts 1 ...: the buttons
+    if (!part_changed(1 + i, sig_num(sig_num(sig_text(SIG_START, labels[i]), i == focus), count))) continue;
     const int y = MENU_TOP + (int)i * menu_step(count);
     gfx_fill(8, y, SCREEN_W - 16, menu_h(count), i == focus ? COLOR_SELECTED : COLOR_BUTTON);
     gfx_text((SCREEN_W - gfx_text_width(labels[i], &font_body)) / 2, y + (menu_h(count) - font_body.height) / 2,
@@ -521,10 +553,11 @@ static void chart_trace(const chart_view_t *v, bool erase, color_t color) {
   }
 }
 
-static bool same_trace(const chart_view_t *a, const chart_view_t *b) {
-  return a->count == b->count && a->cursor == b->cursor && a->smith == b->smith && a->top == b->top &&
+static bool same_points(const chart_view_t *a, const chart_view_t *b) {
+  return a->count == b->count && a->smith == b->smith && a->top == b->top &&
          memcmp(a->x, b->x, a->count) == 0 && memcmp(a->y, b->y, a->count) == 0;
 }
+static bool same_trace(const chart_view_t *a, const chart_view_t *b) { return a->cursor == b->cursor && same_points(a, b); }
 
 // "7.157 MHz": to the kHz, plenty for a glance.
 static void put_khz(char **q, char *end, uint32_t hz) {
@@ -720,13 +753,36 @@ void draw_chart_view(const chart_view_t *before, const chart_view_t *now) {
     const tune_slot_t *n = &now->slot[i];
     if (before) {
       const tune_slot_t *b = &before->slot[i];
-      if (strcmp(b->text, n->text) == 0 && b->x == n->x && b->y == n->y && b->color == n->color && b->font == n->font) continue;
+      if (b->x == n->x && b->y == n->y && b->color == n->color && b->font == n->font) {
+        // The same line changed (the cursor's, as it moves): leave the letters it starts with alone (each
+        // letter stays in its own width, no kerning), so they don't blink; redo it from the first change.
+        unsigned same = 0;
+        while (b->text[same] && b->text[same] == n->text[same]) same++;
+        if (!b->text[same] && !n->text[same]) continue;  // unchanged
+        char start[sizeof n->text];
+        memcpy(start, n->text, same);
+        start[same] = 0;
+        const int x = n->x + gfx_text_width(start, n->font);
+        gfx_fill(x, b->y, gfx_text_width(b->text + same, b->font), b->font->height, COLOR_BLACK);
+        gfx_text(x, n->y, n->text + same, n->font, n->color);
+        continue;
+      }
       if (b->text[0]) gfx_fill(b->x, b->y, gfx_text_width(b->text, b->font), b->font->height, COLOR_BLACK);
     }
     if (n->text[0]) gfx_text(n->x, n->y, n->text, n->font, n->color);
   }
   if (!before || before->focus != now->focus || before->antenna != now->antenna) chart_buttons(now);
   if (before && same_trace(before, now)) return;
+  if (before && same_points(before, now)) {  // only the cursor moved: erase its old square, not the trace
+    behind_view = before;
+    erasing = true;
+    if (before->cursor < before->count && before->y[before->cursor] != CHART_NONE)
+      for (int dy = -2; dy <= 2; dy++)
+        for (int dx = -2; dx <= 2; dx++) chart_dot(before->x[before->cursor] + dx, before->y[before->cursor] + dy);
+    chart_grid(now, false);  // the lines the square covered
+    chart_trace(now, false, COLOR_WHITE);
+    return;
+  }
   if (before) chart_trace(before, true, COLOR_BLACK);
   chart_grid(now, !before);
   chart_trace(now, false, COLOR_WHITE);
@@ -838,13 +894,32 @@ static void setup_row(int row, const char *label, const char *value, bool focuse
 
 typedef struct { const char *title, *label[2], *value[2], *say[3]; } setup_t;
 
+// A setup's parts: 0 the title, 1-3 the rows, 4 and 5 notes under them, 6 and 7 the buttons.
+static void setup_part_row(int row, const char *label, const char *value, bool focused) {
+  if (part_changed(1 + (unsigned)row, sig_num(sig_text(sig_text(SIG_START, label), value), focused)))
+    setup_row(row, label, value, focused);
+}
+static void setup_part_button(int which, const char *label, bool focused) {
+  if (part_changed(6 + (unsigned)which, sig_num(sig_text(SIG_START, label), focused))) button(which, label, focused);
+}
+// A block of notes, `lines` lines from y: true if it's to be drawn (cleared first when kept: what it said
+// may be gone).
+static bool setup_notes_changed(unsigned part, uint32_t sig, int y, int lines) {
+  if (!part_changed(part, sig)) return false;
+  if (keep) gfx_fill(0, y, SCREEN_W, lines * LINE_H, COLOR_BLACK);
+  return true;
+}
+
 static void draw_setup(const setup_t *s, unsigned focus) {
-  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
-  gfx_text(4, 4, s->title, &font_body, COLOR_WHITE);
-  for (int r = 0; r < 2; r++) setup_row(r, s->label[r], s->value[r], focus == (unsigned)r);
-  for (int l = 0; l < 3; l++) gfx_text(4, 92 + l * LINE_H, s->say[l], &font_body, COLOR_WHITE);
-  button(0, "Back", focus == SETUP_FOCUS_BACK);
-  button(1, "Start", focus == SETUP_FOCUS_START);
+  clear_screen();
+  title(s->title);
+  for (int r = 0; r < 2; r++) setup_part_row(r, s->label[r], s->value[r], focus == (unsigned)r);
+  uint32_t sig = SIG_START;
+  for (int l = 0; l < 3; l++) sig = sig_text(sig, s->say[l]);
+  if (setup_notes_changed(5, sig, 92, 3))
+    for (int l = 0; l < 3; l++) gfx_text(4, 92 + l * LINE_H, s->say[l], &font_body, COLOR_WHITE);
+  setup_part_button(0, "Back", focus == SETUP_FOCUS_BACK);
+  setup_part_button(1, "Start", focus == SETUP_FOCUS_START);
 }
 
 int setup_touch_at(int x, int y) {
@@ -861,19 +936,22 @@ void draw_sweep_setup(const ui_state_t *ui) {
   format_hz(start, sizeof start, s->start);
   format_hz(stop, sizeof stop, s->stop);
   format_hz(step, sizeof step, sweep_step_hz(s->step));
-  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
-  gfx_text(4, 4, ui->smith ? "Smith chart" : "SWR chart", &font_body, COLOR_WHITE);
-  setup_row(SWEEP_START, "Start", start, ui->focus == SWEEP_START);
-  setup_row(SWEEP_STOP, "Stop", stop, ui->focus == SWEEP_STOP);
-  setup_row(SWEEP_STEP, "Step", step, ui->focus == SWEEP_STEP);
+  clear_screen();
+  title(ui->smith ? "Smith chart" : "SWR chart");
+  setup_part_row(SWEEP_START, "Start", start, ui->focus == SWEEP_START);
+  setup_part_row(SWEEP_STOP, "Stop", stop, ui->focus == SWEEP_STOP);
+  setup_part_row(SWEEP_STEP, "Step", step, ui->focus == SWEEP_STEP);
   const int below = SETUP_ROW_Y + 3 * SETUP_ROW_H + 8;
-  if (sweep_harmonics(s)) {
+  uint32_t low = 0, high = 0;
+  const bool restricted = restricted_overlap(s->start, s->stop, &low, &high);
+  if (setup_notes_changed(4, sig_num(SIG_START, sweep_harmonics(s)), below, 2) && sweep_harmonics(s)) {
     gfx_text(4, below, "Above 300 MHz it measures on", &font_body, COLOR_NOTICE);
     gfx_text(4, below + LINE_H, "harmonics: weaker, noisier", &font_body, COLOR_NOTICE);
   }
-  restricted_notice(below + 2 * LINE_H + 8, s->start, s->stop);
-  button(0, "Back", ui->focus == SWEEP_FOCUS_BACK);
-  button(1, "Chart", ui->focus == SWEEP_FOCUS_CHART);
+  if (setup_notes_changed(5, sig_num(sig_num(SIG_START, restricted ? low : 0), restricted ? high : 0), below + 2 * LINE_H + 8, 3))
+    restricted_notice(below + 2 * LINE_H + 8, s->start, s->stop);
+  setup_part_button(0, "Back", ui->focus == SWEEP_FOCUS_BACK);
+  setup_part_button(1, "Chart", ui->focus == SWEEP_FOCUS_CHART);
 }
 
 int sweep_setup_touch_at(int x, int y) {
