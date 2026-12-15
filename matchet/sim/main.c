@@ -1,6 +1,7 @@
 /* The simulator: draws every screen in every state, saves each as a BMP, and fails if any text overlaps or
  * runs off the screen. Usage: sim <output folder>   (make -C matchet sim) */
 #include <stdio.h>
+#include <stdlib.h>
 #include "sim.h"
 #include "../ui/check.h"
 #include "../ui/screens.h"
@@ -49,10 +50,15 @@ static unsigned wizard(unsigned preset, const char *folder, bool saves) {
   ui.selected = preset;
   press(&ui);
   right(&ui);  // Tune
-  right(&ui);  // Chart
+  right(&ui);  // SWR chart
+  right(&ui);  // Smith chart
   right(&ui);  // Calibrate
   snprintf(name, sizeof name, "cal-%02u-detail", preset); shot(&ui, folder, name); shots++;
   press(&ui);
+  if (ui.screen != SCREEN_CAL_RANGE) {  // the detail screen's buttons changed: this path must follow them
+    fprintf(stderr, "sim: Calibrate didn't open the calibration ranges (screen %d)\n", (int)ui.screen);
+    exit(1);
+  }
   for (unsigned r = 0; r <= CAL_RANGE_COUNT; r++) {
     while (ui.focus > r) controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
     while (ui.focus < r) right(&ui);

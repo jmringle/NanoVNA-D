@@ -85,22 +85,23 @@ static void on_list(ui_state_t *ui, ui_event_t e) {
 static bool can_tune(const ui_state_t *ui) { return ui->ops && ui->ops->tune; }
 static bool can_calibrate(const ui_state_t *ui) { return ui->ops && ui->ops->measure; }
 
-// The detail screen's buttons that are there, in jog order: Back, Tune, Chart, Calibrate.
+// The detail screen's buttons that are there, in jog order: Back, Tune, SWR chart, Smith chart, Calibrate.
 static unsigned detail_buttons(const ui_state_t *ui, unsigned *ids) {
   unsigned n = 0;
   ids[n++] = BUTTON_BACK;
   if (can_tune(ui)) ids[n++] = BUTTON_TUNE;
   if (can_tune(ui)) ids[n++] = BUTTON_CHART;
+  if (can_tune(ui)) ids[n++] = BUTTON_SMITH;
   if (can_calibrate(ui)) ids[n++] = BUTTON_CALIBRATE;
   return n;
 }
 
-// Tune Mode or Charts: both sweep the preset's range over and over.
-static void start_sweeping(ui_state_t *ui, screen_t screen) {
+// Tune Mode or Charts: both sweep the preset's range over and over. `smith`: Charts open on the Smith chart.
+static void start_sweeping(ui_state_t *ui, screen_t screen, bool smith) {
   const preset_t *p = &presets[ui->selected];
   ui->screen = screen;
   ui->focus = CHART_FOCUS_CURSOR;
-  ui->smith = false;
+  ui->smith = smith;
   ui->tune.count = 0;
   ui->tune.top = 0;
   ui->tune.cursor = 0;
@@ -108,7 +109,7 @@ static void start_sweeping(ui_state_t *ui, screen_t screen) {
 }
 
 static void on_detail(ui_state_t *ui, ui_event_t e) {
-  unsigned ids[4], n = detail_buttons(ui, ids), at = 0;
+  unsigned ids[5], n = detail_buttons(ui, ids), at = 0;
   while (at < n && ids[at] != ui->focus) at++;
   if (at == n) at = 0;
   if (e.kind == UI_LEFT || e.kind == UI_RIGHT) { move(&at, e.kind, n - 1); ui->focus = ids[at]; }
@@ -119,8 +120,9 @@ static void on_detail(ui_state_t *ui, ui_event_t e) {
   }
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
   switch (ui->focus) {
-    case BUTTON_TUNE: start_sweeping(ui, SCREEN_TUNE); break;
-    case BUTTON_CHART: start_sweeping(ui, SCREEN_CHART); break;
+    case BUTTON_TUNE: start_sweeping(ui, SCREEN_TUNE, false); break;
+    case BUTTON_CHART: start_sweeping(ui, SCREEN_CHART, false); break;
+    case BUTTON_SMITH: start_sweeping(ui, SCREEN_CHART, true); break;
     case BUTTON_CALIBRATE:
       ui->screen = SCREEN_CAL_RANGE;
       ui->focus = cal_range_for_preset(ui->selected);
@@ -226,7 +228,7 @@ static void on_check(ui_state_t *ui, ui_event_t e) {
   if (ui->focus == CHECK_FOCUS_AGAIN(c->count)) { start_check(ui, c->set); return; }
   if (ui->focus >= c->at) return;  // not swept yet
   ui->selected = c->preset[ui->focus];
-  start_sweeping(ui, SCREEN_CHART);
+  start_sweeping(ui, SCREEN_CHART, false);  // a band's row: its SWR graph
 }
 
 // A test's setup, knob style: tilting turns the lit option, press moves on (the first option, the second,

@@ -43,7 +43,7 @@ static unsigned preset_index(const char *name) {
   return 0;
 }
 
-// The preset's detail screen, then jog to Chart (Back, Tune, Chart) and press.
+// The preset's detail screen, then jog to SWR chart (Back, Tune, SWR chart) and press.
 static ui_state_t charting(const char *preset) {
   ui_state_t ui;
   swept[0] = 0;
@@ -258,9 +258,70 @@ static void the_scale_comes_down_with_a_real_duck(void) {
   CHECK(ui.tune.top == 5, "the duck, 4.73 at most in the band: 5, not %u", ui.tune.top);
 }
 
+// The detail screen's buttons, in jog order: Back, Tune, SWR chart, Smith chart, Calibrate (user 2026-12-15:
+// each chart straight from the band, the switch on the chart kept).
+static cal_verdict_t measure_nothing(standard_t standard, uint32_t start, uint32_t stop) {
+  (void)standard; (void)start; (void)stop;
+  return MEASURED;
+}
+static const nanovna_ops_t ops_with_cal = {.tune = fake_sweep, .measure = measure_nothing};  // Calibrate shows too
+
+static ui_state_t detail_of(const char *preset) {
+  ui_state_t ui;
+  swept[0] = 0;
+  controls_init(&ui, &ops_with_cal);
+  controls_event(&ui, jog(UI_PRESS));  // Home: Bands
+  ui.selected = preset_index(preset);
+  controls_event(&ui, jog(UI_PRESS));
+  return ui;
+}
+
+static void each_chart_has_its_own_button(void) {
+  ui_state_t ui = detail_of("40m");
+  CHECK(shown(&ui, "SWR chart") && shown(&ui, "Smith chart"), "both chart buttons on the band");
+  CHECK(shown(&ui, "Chart") == NULL, "no plain Chart button");
+  const sim_text_t *swr = shown(&ui, "SWR chart");
+  const sim_text_t *smith = swr ? shown(&ui, "Smith chart") : NULL;
+  CHECK(swr && smith && smith->x + smith->w <= SCREEN_W - 8 && swr->x >= 8, "both labels inside the screen's margins");
+  char why[160];
+  CHECK(sim_check(why, sizeof why), "nothing overlaps: %s", why);
+  for (int i = 0; i < 3; i++) controls_event(&ui, jog(UI_RIGHT));  // Back, Tune, SWR chart, Smith chart
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_CHART && ui.smith, "Smith chart opens the Smith chart");
+  CHECK(strcmp(swept, "6785500-7514500") == 0, "sweeping the preset's range: %s", swept);
+  CHECK(shown(&ui, "SWR") != NULL, "its switch offers the SWR graph");
+  controls_event(&ui, jog(UI_PRESS));  // the cursor to the buttons: Back first
+  controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_CHART && !ui.smith, "the switch still goes to SWR");
+  ui = detail_of("40m");
+  for (int i = 0; i < 4; i++) controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_CAL_RANGE, "Calibrate comes after the charts");
+  ui = detail_of("40m");
+  for (int i = 0; i < 9; i++) controls_event(&ui, jog(UI_RIGHT));
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_CAL_RANGE, "the jog stops at Calibrate");
+}
+
+static void each_chart_button_by_touch(void) {
+  ui_state_t ui = detail_of("20m");
+  const sim_text_t *smith = shown(&ui, "Smith chart");
+  if (smith) controls_event(&ui, tap(smith));
+  CHECK(ui.screen == SCREEN_CHART && ui.smith, "a tap on Smith chart");
+  ui = detail_of("20m");
+  const sim_text_t *swr = shown(&ui, "SWR chart");
+  if (swr) controls_event(&ui, tap(swr));
+  CHECK(ui.screen == SCREEN_CHART && !ui.smith, "a tap on SWR chart");
+  ui = detail_of("20m");
+  const sim_text_t *cal = shown(&ui, "Calibrate");
+  if (cal) controls_event(&ui, tap(cal));
+  CHECK(ui.screen == SCREEN_CAL_RANGE, "a tap on Calibrate");
+}
+
 static void chart_opens_from_a_preset_and_sweeps_its_range(void) {
   ui_state_t ui = charting("40m");
-  CHECK(ui.screen == SCREEN_CHART, "Chart opens the chart");
+  CHECK(ui.screen == SCREEN_CHART && !ui.smith, "SWR chart opens the SWR graph");
   CHECK(strcmp(swept, "6785500-7514500") == 0, "sweeps the preset's range: %s", swept);
   CHECK(shown(&ui, "40m") != NULL, "the preset's name");
   CHECK(shown(&ui, "Smith") != NULL, "the SWR graph first: the button switches to Smith");
@@ -617,6 +678,8 @@ int main(void) {
   the_scale_fits_the_band();
   the_scale_comes_down_with_a_real_duck();
   chart_opens_from_a_preset_and_sweeps_its_range();
+  each_chart_has_its_own_button();
+  each_chart_button_by_touch();
   the_headline();
   the_trim_advice();
   the_type_is_per_preset();

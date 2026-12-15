@@ -24,7 +24,7 @@ int preset_list_row_at(const preset_list_t *list, int x, int y);  // the row und
 
 // The detail screen's buttons: Back and Tune along the bottom, Calibrate across above them. A button is
 // left out when there's no NanoVNA function for it; `focus` is the one the jog is on.
-enum { BUTTON_BACK, BUTTON_TUNE, BUTTON_CHART, BUTTON_CALIBRATE };  // Chart is there when Tune is
+enum { BUTTON_BACK, BUTTON_TUNE, BUTTON_CHART, BUTTON_CALIBRATE, BUTTON_SMITH };  // the charts are there when Tune is
 void draw_preset_detail(unsigned preset, unsigned focus, bool can_tune, bool can_calibrate);
 int preset_detail_button_at(int x, int y, bool can_tune, bool can_calibrate);  // a BUTTON_, or -1
 

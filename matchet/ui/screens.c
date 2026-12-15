@@ -15,11 +15,12 @@
 #define LINE_H 22
 #define BUTTON_H 32
 // Buttons: 0 and 1 along the bottom, 2 the width of both just above them, or 3 and 4 there side by side;
-// 5, 6 and 7 three along the bottom (Charts).
-static const struct { int x, y, w; } buttons[8] = {
+// 5, 6 and 7 three along the bottom (Charts); 8 the full width above 3 and 4 (a preset's Calibrate).
+static const struct { int x, y, w; } buttons[9] = {
   {8, SCREEN_H - 40, 108}, {124, SCREEN_H - 40, 108}, {8, SCREEN_H - 80, 224},
   {8, SCREEN_H - 80, 108}, {124, SCREEN_H - 80, 108},
   {4, SCREEN_H - 40, 74}, {83, SCREEN_H - 40, 74}, {162, SCREEN_H - 40, 74},
+  {8, SCREEN_H - 120, 224},
 };
 
 static unsigned list_rows(void) { return (SCREEN_H - TITLE_H) / ROW_H; }
@@ -152,15 +153,17 @@ void draw_preset_detail(unsigned preset, unsigned focus, bool can_tune, bool can
   restricted_notice(4 + 4 * LINE_H, p->start, p->stop);
   button(0, "Back", focus == BUTTON_BACK);
   if (can_tune) button(1, "Tune", focus == BUTTON_TUNE);
-  if (can_tune) button(3, "Chart", focus == BUTTON_CHART);
-  if (can_calibrate) button(can_tune ? 4 : 2, "Calibrate", focus == BUTTON_CALIBRATE);
+  if (can_tune) button(3, "SWR chart", focus == BUTTON_CHART);
+  if (can_tune) button(4, "Smith chart", focus == BUTTON_SMITH);
+  if (can_calibrate) button(can_tune ? 8 : 2, "Calibrate", focus == BUTTON_CALIBRATE);
 }
 
 int preset_detail_button_at(int x, int y, bool can_tune, bool can_calibrate) {
   if (on_button(0, x, y)) return BUTTON_BACK;
   if (can_tune && on_button(1, x, y)) return BUTTON_TUNE;
   if (can_tune && on_button(3, x, y)) return BUTTON_CHART;
-  if (can_calibrate && on_button(can_tune ? 4 : 2, x, y)) return BUTTON_CALIBRATE;
+  if (can_tune && on_button(4, x, y)) return BUTTON_SMITH;
+  if (can_calibrate && on_button(can_tune ? 8 : 2, x, y)) return BUTTON_CALIBRATE;
   return -1;
 }
 
