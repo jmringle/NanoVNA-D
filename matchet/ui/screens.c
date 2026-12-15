@@ -613,6 +613,21 @@ int chart_band_x(unsigned preset, uint32_t hz) {
   return chart_x(from, to, hz);
 }
 
+// The scale's labeled steps below its top, each with a grid line: a quarter of the scale apart (30 px,
+// room for the 21 px labels), at round values (UI review 2026-12-15: two labels were too few).
+#define SCALE_STEPS 4
+typedef struct { uint8_t top; uint8_t tenths[SCALE_STEPS]; } scale_steps_t;
+static const scale_steps_t *scale_steps(unsigned top) {
+  static const scale_steps_t steps[] = {
+    {3, {15, 20, 25}}, {5, {20, 30, 40}}, {10, {20, 40, 60, 80}}, {25, {50, 100, 150, 200}}};
+  for (unsigned i = 0; i < sizeof steps / sizeof *steps; i++)
+    if (steps[i].top == top) return &steps[i];
+  return NULL;
+}
+// The top label sits this high: 6 px above the graph, in the strip under the big value (it ends at 97),
+// so the step below it (30.5 px down) has room.
+#define TOP_LABEL_Y (CHART_TOP - 6)
+
 int chart_swr_y(float swr, unsigned top) {
   if (swr < 1.0f) return -1;  // TUNE_NO_READING
   if (top < 3) top = 3;
@@ -670,13 +685,10 @@ static void chart_grid(const chart_view_t *v, bool zones) {
     gfx_fill(CHART_LEFT, ok, w, good - ok, COLOR_ZONE_OK);
     gfx_fill(CHART_LEFT, CHART_TOP, w, ok - CHART_TOP, COLOR_ZONE_POOR);
   }
-  // Two grid lines per scale, far enough apart for their labels; the top is labeled too.
-  static const struct { uint8_t top; uint8_t tenths[2]; } lines[] = {{3, {15, 20}}, {5, {20, 30}}, {10, {20, 50}}, {25, {30, 100}}};
-  for (unsigned i = 0; i < 4; i++) {
-    if (lines[i].top != v->top) continue;
-    for (int j = 0; j < 2; j++) gfx_line(CHART_LEFT, chart_swr_y(lines[i].tenths[j] / 10.0f, v->top), CHART_RIGHT,
-                                         chart_swr_y(lines[i].tenths[j] / 10.0f, v->top), grid);
-  }
+  const scale_steps_t *steps = scale_steps(v->top);
+  for (unsigned j = 0; steps && j < SCALE_STEPS && steps->tenths[j]; j++)
+    gfx_line(CHART_LEFT, chart_swr_y(steps->tenths[j] / 10.0f, v->top), CHART_RIGHT,
+             chart_swr_y(steps->tenths[j] / 10.0f, v->top), grid);
   gfx_line(CHART_LEFT, CHART_TOP, CHART_LEFT, CHART_BOTTOM, band);  // the band's edges: the graph's sides
   gfx_line(CHART_RIGHT, CHART_TOP, CHART_RIGHT, CHART_BOTTOM, band);
   gfx_line(CHART_LEFT, CHART_BOTTOM + 1, CHART_RIGHT, CHART_BOTTOM + 1, grid);  // the floor: SWR 1 sits on it
@@ -687,18 +699,16 @@ static void chart_grid(const chart_view_t *v, bool zones) {
 static void chart_labels(const chart_view_t *v) {
   if (v->smith) return;
   char text[12], *q;
-  static const struct { uint8_t top; uint8_t tenths[2]; } lines[] = {{3, {15, 20}}, {5, {20, 30}}, {10, {20, 50}}, {25, {30, 100}}};
-  for (unsigned i = 0; i < 4; i++) {
-    if (lines[i].top != v->top) continue;
-    for (int j = 0; j < 3; j++) {
-      const unsigned tenths = j < 2 ? lines[i].tenths[j] : lines[i].top * 10u;
-      q = text;
-      put_uint(&q, text + sizeof text, tenths / 10, 1);
-      if (tenths % 10) { put(&q, text + sizeof text, "."); put_uint(&q, text + sizeof text, tenths % 10, 1); }
-      int y = chart_swr_y(tenths / 10.0f, v->top) - font_body.height / 2;
-      if (y < CHART_TOP) y = CHART_TOP;  // the top's label hangs below its line
-      gfx_text(CHART_LEFT - 4 - gfx_text_width(text, &font_body), y, text, &font_body, COLOR_WHITE);
-    }
+  const scale_steps_t *steps = scale_steps(v->top);
+  for (unsigned j = 0; steps && j <= SCALE_STEPS; j++) {  // each step's line, then the top
+    const unsigned tenths = j < SCALE_STEPS && steps->tenths[j] ? steps->tenths[j] : v->top * 10u;
+    q = text;
+    put_uint(&q, text + sizeof text, tenths / 10, 1);
+    if (tenths % 10) { put(&q, text + sizeof text, "."); put_uint(&q, text + sizeof text, tenths % 10, 1); }
+    int y = chart_swr_y(tenths / 10.0f, v->top) - font_body.height / 2;
+    if (y < TOP_LABEL_Y) y = TOP_LABEL_Y;  // the top's label, a little up into the free strip above
+    gfx_text(CHART_LEFT - 4 - gfx_text_width(text, &font_body), y, text, &font_body, COLOR_WHITE);
+    if (tenths == v->top * 10u) break;
   }
   // The band's edges (or a Home chart's ends) under the graph's corners.
   char high[12];
@@ -917,6 +927,11 @@ void chart_view(const ui_state_t *ui, chart_view_t *v) {
       if (v->antenna == ANTENNA_DIPOLE) put(&q, end, "/leg");  // short: it sits beside values as wide as "8.00"
       chart_slot(&v->slot[5], x, 74, line, &font_body, COLOR_NOTICE);
     }
+  }
+  for (int i = 4; i <= 5; i++) {  // beside a wide value ("8.88") a long line moves left to stay on the screen
+    tune_slot_t *s = &v->slot[i];
+    const int w = s->text[0] ? gfx_text_width(s->text, s->font) : 0;
+    if (s->x + w > SCREEN_W - 4) s->x = (int16_t)(SCREEN_W - 4 - w);
   }
   if (t->cursor < v->count) {  // the cursor, under the graph
     q = line;

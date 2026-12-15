@@ -553,7 +553,7 @@ static void the_trace_is_drawn_where_it_belongs(void) {
   // The zones behind the trace (scale 3 here): good below 1.5, OK to 3.
   const int x = CHART_LEFT + 3;
   CHECK(sim_pixel(x, chart_swr_y(1.2f, 3)) == COLOR_ZONE_GOOD, "SWR 1.2: the good zone");
-  CHECK(sim_pixel(x, chart_swr_y(2.5f, 3)) == COLOR_ZONE_OK, "SWR 2.5: the OK zone");
+  CHECK(sim_pixel(x, chart_swr_y(2.6f, 3)) == COLOR_ZONE_OK, "SWR 2.6: the OK zone (off the 2.5 grid line)");
   sweep_all(&ui, NAN, NAN);
   sim_clear();
   controls_draw(&ui);
@@ -591,6 +591,49 @@ static void the_graph_spans_the_band(void) {
   CHECK(margin == 0, "the margins (SWR 2) aren't drawn: %u pixels", margin);
   const sim_text_t *lo = shown(&ui, "7"), *hi = shown(&ui, "7.3");
   CHECK(lo && lo->x <= CHART_LEFT + 2 && hi && hi->x + hi->w >= CHART_RIGHT - 2, "edges labeled at the corners");
+}
+
+// Found 2026-12-15: beside a wide value ("4.00"), the advice ran off the screen's right edge.
+static void the_advice_fits_beside_a_high_swr(void) {
+  static const int dips[] = {0, 10, 50, 90, 100};
+  for (unsigned i = 0; i < sizeof dips / sizeof *dips; i++) {
+    ui_state_t ui = charting("40m");
+    static float g[101][2];
+    for (int k = 0; k < 101; k++) {
+      const float s = 8.88f + 0.01f * (float)abs(k - dips[i]);  // a wide value: "8.88"
+      g[k][0] = (s - 1.0f) / (s + 1.0f);
+      g[k][1] = 0;
+    }
+    controls_sweep(&ui, (const float (*)[2])g, 101);
+    sim_clear();
+    controls_draw(&ui);
+    char why[160] = "";
+    CHECK(sim_check(why, sizeof why), "dip at %d, SWR 8.88: the advice fits (%s)", dips[i], why);
+  }
+}
+
+// UI review 2026-12-15: the scale labeled at every step that fits, a grid line at each.
+static void the_scale_is_labeled_at_every_step(void) {
+  static const struct { float swr; unsigned top; const char *want; } c[] = {
+    {2.5f, 3, "1.5 2 2.5 3"}, {4.0f, 5, "2 3 4 5"}, {8.0f, 10, "2 4 6 8 10"}, {20.0f, 25, "5 10 15 20 25"}};
+  for (unsigned i = 0; i < sizeof c / sizeof *c; i++) {
+    ui_state_t ui = charting("40m");
+    sweep_all(&ui, (c[i].swr - 1.0f) / (c[i].swr + 1.0f), 0);
+    sim_clear();
+    controls_draw(&ui);
+    char got[48] = "";
+    for (int y = SCREEN_H; y >= 0; y--)  // bottom up, so the scale reads low to high
+      for (unsigned t = 0; t < sim_text_count(); t++) {
+        const sim_text_t *s = &sim_texts()[t];
+        if (s->y != y || s->x + s->w > CHART_LEFT || s->y < CHART_TOP - 10 || s->y > CHART_BOTTOM) continue;
+        if (got[0]) strncat(got, " ", sizeof got - strlen(got) - 1);
+        strncat(got, s->text, sizeof got - strlen(got) - 1);
+      }
+    char why[160] = "";
+    const bool fits = sim_check(why, sizeof why);
+    CHECK(ui.tune.top == c[i].top && strcmp(got, c[i].want) == 0 && fits,
+          "scale %u: \"%s\", want \"%s\" (%s)", ui.tune.top, got, c[i].want, why);
+  }
 }
 
 static void a_restricted_band_gets_one_line(void) {
@@ -742,6 +785,8 @@ int main(void) {
   the_mapping();
   the_scale_fits_the_band();
   the_scale_comes_down_with_a_real_duck();
+  the_scale_is_labeled_at_every_step();
+  the_advice_fits_beside_a_high_swr();
   chart_opens_from_a_preset_and_sweeps_its_range();
   each_chart_has_its_own_button();
   each_chart_button_by_touch();
