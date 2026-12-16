@@ -14,11 +14,15 @@
 
 #pragma GCC optimize ("Os")
 
-// Redraw when something drew over Matchet's screen; battery, marker and other plot updates don't show.
+// Redraw when something cleared Matchet's screen; battery, marker and other plot updates don't show.
+// REDRAW_AREA alone draws nothing here: it comes with a new range (update_frequencies, every USB sweep or
+// scan) and the trace and marker commands. Repainting on it flashed the whole screen twice a pass while the
+// app's Live swept (user 2026-12-16); Matchet's screens repaint themselves on a screen change, a press and
+// their own sweep (input.c draw_all). No PC test reaches this file: checked on the unit.
 // REDRAW_PLOT on its own: the main loop finished a sweep (main.c, after `if (completed)`). Other calls
 // send it with other flags (a new range, a trace command), when measured[] may be old or half done.
 void request_to_redraw(uint16_t mask) {
-  if (mask & (REDRAW_AREA | REDRAW_CLRSCR)) matchet_request_redraw();
+  if (mask & REDRAW_CLRSCR) matchet_request_redraw();
   if (mask == REDRAW_PLOT) matchet_sweep_done();
 }
 

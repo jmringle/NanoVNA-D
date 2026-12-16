@@ -1335,6 +1335,7 @@ static void cable_view(const ui_state_t *ui, cable_view_t *v) {
   v->longest = c->longest;
   v->swept = c->swept;
   v->focus = (uint8_t)ui->focus;
+  for (unsigned i = 0; i < 4; i++) v->loss[i] = CABLE_LOSS_NONE;  // none until measured (was 0.00 dB)
   if (!c->swept) return;
   v->end = c->end;
   v->rough = c->rough && (c->end == CABLE_OPEN || c->end == CABLE_SHORT);

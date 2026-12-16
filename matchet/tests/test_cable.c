@@ -138,6 +138,8 @@ static void the_results_are_the_apps(void) {
   // as the app's last report line ("Measurable up to ... with this sweep").
   const sim_text_t *limit = shown(&ui, "max 50 ft");  // review 2026-12-16: "to 50 ft" alone was unclear
   CHECK(limit && limit->x + limit->w <= SCREEN_W && limit->y < 20, "the sweep's limit on the title line");
+  // Review 2026-12-16: before the first reading it showed 0.00 dB at every frequency, like a result
+  CHECK(!shown(&ui, "0.00 dB") && !shown(&ui, "Loss, one way:"), "no losses before anything is measured");
   sweep(&ui, 10.0, 0.66, true, 0.5, false, 0);  // the app: open, 10.0 m, 32.81 ft, 0.50 dB at 7/14/28/50
   CHECK(shown(&ui, "Far end: open") && shown(&ui, "32.8") && shown(&ui, "ft") && shown(&ui, "10.00 m"), "open, 32.8 ft");
   static const char *const mhz[] = {"7 MHz", "14 MHz", "28 MHz", "50 MHz"};
