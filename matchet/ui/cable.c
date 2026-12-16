@@ -26,9 +26,10 @@ static void cable_sincos(float turns, float *s, float *c) { *s = sinf(turns * 6.
 #define MATCHED 0.5f     // |S11| under this at the first point: nothing echoes from the far end
 #define CLEAN_RMS 0.2f   // radians off the line: more is not a plain open or short
 
-// Velocity factors from datasheets (read 2026-12-14; see the plan).
-static const char *const coaxes[CABLE_COAXES] = {"RG-58", "RG-213", "RG-8X 9258", "LMR-240", "LMR-400"};
-static const uint8_t vfs[CABLE_COAXES] = {66, 66, 82, 84, 85};
+// Velocity factors from datasheets (read 2026-12-14; see the plan). RG-316 (user 2026-12-16): solid PTFE,
+// 1/sqrt(2.1) = 0.69, the app's value; last, so RG-58 stays first.
+static const char *const coaxes[CABLE_COAXES] = {"RG-58", "RG-213", "RG-8X 9258", "LMR-240", "LMR-400", "RG-316"};
+static const uint8_t vfs[CABLE_COAXES] = {66, 66, 82, 84, 85, 69};
 static const uint16_t longests[CABLE_LONGESTS] = {50, 100, 200, 25};  // feet; 50 first
 static const uint32_t loss_hz[4] = {7000000, 14000000, 28000000, 50000000};
 

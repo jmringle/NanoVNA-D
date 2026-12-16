@@ -39,7 +39,7 @@ static bool lit(const ui_state_t *ui, const char *label) {
 }
 
 // The coax list, in order, and the longest cables offered.
-enum { RG58, RG213, RG8X, LMR240, LMR400 };
+enum { RG58, RG213, RG8X, LMR240, LMR400, RG316 };
 enum { FT25, FT50, FT100, FT200 };
 
 static ui_state_t setup(void) {
@@ -91,16 +91,17 @@ static void home_has_cable_check_and_the_setup_turns_like_a_knob(void) {
   // No restricted-band lines: no antenna is on, the sweep goes into a dead-end cable (user, 2026-12-14).
   CHECK(!shown(&ui, "47 CFR 15.205(a): keep it brief") && !shown(&ui, "restricted bands."), "no restricted-band warning");
   CHECK(lit(&ui, "Coax"), "Coax lit");
-  static const char *const coax[] = {"RG-213 0.66", "RG-8X 9258 0.82", "LMR-240 0.84", "LMR-400 0.85", "RG-58 0.66"};
-  for (unsigned i = 0; i < 5; i++) { controls_event(&ui, jog(UI_RIGHT)); CHECK(shown(&ui, coax[i]) != NULL, "coax %u: %s", i, coax[i]); }
+  static const char *const coax[] = {"RG-213 0.66", "RG-8X 9258 0.82", "LMR-240 0.84", "LMR-400 0.85", "RG-316 0.69",
+                                     "RG-58 0.66"};
+  for (unsigned i = 0; i < 6; i++) { controls_event(&ui, jog(UI_RIGHT)); CHECK(shown(&ui, coax[i]) != NULL, "coax %u: %s", i, coax[i]); }
   controls_event(&ui, jog(UI_LEFT));
-  CHECK(shown(&ui, "LMR-400 0.85") != NULL, "left: back a coax (wraps)");
+  CHECK(shown(&ui, "RG-316 0.69") != NULL, "left: back a coax (wraps)");
   controls_event(&ui, jog(UI_PRESS));
   CHECK(lit(&ui, "Longest"), "press: on to Longest");
   static const char *const ft[] = {"100 ft", "200 ft", "25 ft", "50 ft"};
   for (unsigned i = 0; i < 4; i++) { controls_event(&ui, jog(UI_RIGHT)); CHECK(shown(&ui, ft[i]) != NULL, "longest %u: %s", i, ft[i]); }
   controls_event(&ui, jog(UI_LEFT));
-  CHECK(shown(&ui, "25 ft") && shown(&ui, "LMR-400 0.85"), "left: 25 ft, the coax kept");
+  CHECK(shown(&ui, "25 ft") && shown(&ui, "RG-316 0.69"), "left: 25 ft, the coax kept");
   controls_event(&ui, jog(UI_PRESS));
   CHECK(lit(&ui, "Start") && sweeps_asked == 0, "press: Start lit, nothing swept");
   controls_event(&ui, jog(UI_LEFT));
@@ -118,6 +119,7 @@ static void the_sweep_is_the_apps(void) {
   static const struct { unsigned coax, longest; uint32_t stop; } want[] = {
     {RG58, FT25, 200000000}, {RG58, FT50, 200000000}, {RG58, FT100, 130831379}, {RG58, FT200, 65915690},
     {RG8X, FT50, 200000000}, {LMR400, FT200, 84603540}, {LMR240, FT100, 166239937},
+    {RG316, FT100, 136732806}, {RG316, FT200, 68866403},  // RG-316 (user 2026-12-16): the app's sweep_for at 0.69
   };
   for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) {
     ui_state_t ui = started(want[i].coax, (want[i].longest + 3) % 4);  // the list starts on 50 ft

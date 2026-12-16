@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include "ui.h"
 
-#define CABLE_COAXES 5
+#define CABLE_COAXES 6
 #define CABLE_LONGESTS 4
 #define CABLE_START 1000000u
 #define CABLE_LOSS_NONE 65535u
