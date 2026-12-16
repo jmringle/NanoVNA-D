@@ -150,6 +150,7 @@ void screens_keep(bool keep);
 // Home's battery (NanoVNA-D's plot.c levels): tenths of a volt as shown, -1 for no reading; and whether two
 // readings look the same on the screen (the firmware redraws only when they don't).
 int battery_tenths(int16_t mv);
+int battery_percent(int16_t mv);  // ~25% steps on NanoVNA-D's 3.2-4.1 V scale; -1: no reading
 bool battery_looks_same(int16_t a, int16_t b);
 void draw_battery(int16_t mv);  // Home's title line
 

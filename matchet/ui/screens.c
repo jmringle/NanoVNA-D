@@ -144,7 +144,16 @@ int menu_button_at(unsigned count, int x, int y) {
 #define BATTERY_TOP_MV 4100
 #define BATTERY_WARNING_MV 3300
 int battery_tenths(int16_t mv) { return mv <= 0 ? -1 : (mv + 50) / 100; }
-static uint32_t battery_sig(int16_t mv) { return sig_num(sig_num(SIG_START, (uint32_t)battery_tenths(mv)), mv > 0 && mv < BATTERY_WARNING_MV); }
+// A rough percent (user 2026-12-16): where the voltage sits on NanoVNA-D's icon scale (plot.c, 3.2-4.1 V),
+// to the nearest 25%. Voltage can't place a lithium cell's middle charge accurately (flat curve, and it's
+// read under load: Battery University BU-903), so no finer step than it can back. -1: no reading.
+int battery_percent(int16_t mv) {
+  if (mv <= 0) return -1;
+  const int span = BATTERY_TOP_MV - BATTERY_BOTTOM_MV;
+  const int c = mv < BATTERY_BOTTOM_MV ? BATTERY_BOTTOM_MV : mv > BATTERY_TOP_MV ? BATTERY_TOP_MV : mv;
+  return ((c - BATTERY_BOTTOM_MV) * 8 + span) / (2 * span) * 25;  // round(4 x fraction) x 25
+}
+static uint32_t battery_sig(int16_t mv) { return sig_num(sig_num(SIG_START, (uint32_t)battery_percent(mv)), mv > 0 && mv < BATTERY_WARNING_MV); }
 bool battery_looks_same(int16_t a, int16_t b) { return battery_sig(a) == battery_sig(b); }
 
 static void put_tenths(char **p, char *end, uint32_t tenths, int places);
@@ -155,15 +164,9 @@ void draw_battery(int16_t mv) {
   const int tenths = battery_tenths(mv);
   if (tenths < 0) return;  // can't be measured on this unit: nothing, no guess
   char text[12], *p = text, *end = text + sizeof text;
-  put_uint(&p, end, (uint32_t)tenths / 10, 1);
-  *p++ = '.';
-  put_uint(&p, end, (uint32_t)tenths % 10, 1);
-  *p = 0;
-  {  // " V"
-    const char *v = " V";
-    while (*v && p < end - 1) *p++ = *v++;
-    *p = 0;
-  }
+  put(&p, end, "~");  // an estimate (battery_percent)
+  put_uint(&p, end, (uint32_t)battery_percent(mv), 1);
+  put(&p, end, "%");
   const color_t color = mv < BATTERY_WARNING_MV ? COLOR_POOR : COLOR_WHITE;
   const int tw = gfx_text_width(text, &font_body), tx = SCREEN_W - 4 - tw, ix = tx - 8 - icon_w - 3, iy = y + 4;
   gfx_text(tx, y, text, &font_body, color);
