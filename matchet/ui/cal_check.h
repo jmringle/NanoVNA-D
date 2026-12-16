@@ -11,6 +11,9 @@
 // A standard's raw (uncalibrated) readings `m`, `count` points, against the OPEN and SHORT already taken
 // (not used for OPEN; SHORT uses only the OPEN). Raw readings aren't on a known scale, so the standards are
 // compared with each other (an ideal LOAD reads halfway between OPEN and SHORT):
+//   SHORT reflecting under 30% of the OPEN (in amplitude): READS_LIKE_LOAD; the OPEN reflecting under 30% of
+//   the SHORT: OPEN_READ_LIKE_LOAD (step 1 took a LOAD; it had nothing to compare with). A real OPEN and SHORT
+//   reflect about equally: on a NanoVNA-H at 40 m, raw LOAD 0.0038, OPEN 0.652 (2026-12-16; HF only, UHF unmeasured);
 //   SHORT within 25% of the OPEN's size of the OPEN: READS_LIKE_OPEN;
 //   LOAD further from halfway than 60% of half the OPEN-SHORT distance: like the nearer of the two;
 //   THRU (what reaches PORT 2) under 5% of that half-distance: NOTHING_ARRIVES.

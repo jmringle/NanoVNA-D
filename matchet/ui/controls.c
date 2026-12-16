@@ -504,6 +504,7 @@ static void measure_step(ui_state_t *ui) {
   cal_range_t r = cal_range(ui->range, ui->selected);
   ui->measured = true;  // even a measurement not taken has swept with the calibration being collected
   ui->verdict = ui->ops->measure(ui->standard, r.start, r.stop);
+  if (ui->verdict == OPEN_READ_LIKE_LOAD) ui->standard = STANDARD_OPEN;  // found at SHORT: step 1 again
   if (ui->verdict != MEASURED) return;
   if (ui->standard != STANDARD_THRU) { ui->standard++; ui->focus = 0; return; }
   save_calibration(ui);

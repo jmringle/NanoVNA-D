@@ -21,7 +21,10 @@ cal_verdict_t cal_check(standard_t standard, const float (*m)[2], const float (*
     size += sq(m[i][0], m[i][1]);
   }
   switch (standard) {
-    case STANDARD_SHORT: return to_open < 0.25f * 0.25f * open_size ? READS_LIKE_OPEN : MEASURED;
+    case STANDARD_SHORT:
+      if (open_size < 0.3f * 0.3f * size) return OPEN_READ_LIKE_LOAD;  // step 1 had nothing to compare with
+      if (size < 0.3f * 0.3f * open_size) return READS_LIKE_LOAD;  // a SHORT reflects as much as the OPEN
+      return to_open < 0.25f * 0.25f * open_size ? READS_LIKE_OPEN : MEASURED;
     case STANDARD_LOAD:
       if (to_middle <= 0.6f * 0.6f * half) return MEASURED;
       return to_open < to_short ? READS_LIKE_OPEN : READS_LIKE_SHORT;

@@ -27,6 +27,7 @@ typedef enum {
   READS_LIKE_OPEN,     // not taken: it reads like an OPEN (or nothing attached)
   READS_LIKE_SHORT,    // not taken
   READS_LIKE_LOAD,     // not taken
+  OPEN_READ_LIKE_LOAD, // not taken, and step 1's OPEN thrown out: it read like a LOAD (found at SHORT)
   MEASURE_FAILED,      // not taken: the sweep didn't complete
   NOTHING_ARRIVES,     // not taken: THRU, but nothing reaches PORT 2
 } cal_verdict_t;

@@ -420,11 +420,12 @@ void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_ver
     gfx_text(4, 140, line, &font_body, COLOR_WHITE);
     gfx_text(4, 140 + LINE_H, thru ? "them: for port 2 tests" : "then press Measure", &font_body, COLOR_WHITE);
   }
-  const char *first = NULL, *second = "Check the part, try again";
+  const char *first = NULL, *second = "Screw it on fully, try again";  // a loose part reads as the wrong one
   switch (verdict) {
     case READS_LIKE_OPEN:  first = "That reads like an OPEN"; second = "(or nothing attached)"; break;
     case READS_LIKE_SHORT: first = "That reads like a SHORT"; break;
     case READS_LIKE_LOAD:  first = "That reads like a LOAD"; break;
+    case OPEN_READ_LIKE_LOAD: first = "Step 1 read like a LOAD"; break;  // back on step 1 (controls.c)
     case MEASURE_FAILED:   first = "Measuring didn't finish"; second = "Press Measure to try again"; break;
     case NOTHING_ARRIVES:  first = "Nothing arrives at PORT 2"; second = "Check the cable, try again"; break;
     case MEASURED:

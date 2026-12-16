@@ -217,6 +217,35 @@ static void a_wrong_part_is_named_and_not_taken(void) {
   CHECK(on_screen(&ui, "That reads like a SHORT") && ui.standard == STANDARD_OPEN, "SHORT named, still OPEN");
 }
 
+// Found at SHORT that step 1's OPEN was a LOAD: back to step 1, saying so; then on as usual.
+static void a_load_taken_as_the_open_goes_back_to_step_1(void) {
+  ui_state_t ui = at_ranges("40m");
+  controls_event(&ui, jog(UI_PRESS));  // HF
+  controls_event(&ui, jog(UI_PRESS));  // OPEN "measured" (a load)
+  fake.script[0] = OPEN_READ_LIKE_LOAD;
+  fake.scripted = 1;
+  controls_event(&ui, jog(UI_PRESS));  // SHORT: step 1's OPEN read like a LOAD
+  CHECK(ui.screen == SCREEN_CAL_STEP && ui.standard == STANDARD_OPEN, "back to OPEN");
+  CHECK(on_screen(&ui, "Step 1 of 4") && on_screen(&ui, "Attach the OPEN"), "step 1 again");
+  CHECK(on_screen(&ui, "Step 1 read like a LOAD"), "says why");
+  char why[160];
+  CHECK(sim_check(why, sizeof why), "fits: %s", why);
+  controls_event(&ui, jog(UI_PRESS));  // OPEN
+  CHECK(ui.standard == STANDARD_SHORT && !on_screen(&ui, "Step 1 read like a LOAD"), "on to SHORT; message gone");
+  CHECK(strcmp(fake.calls[2], "measure open 1700000-56000000") == 0, "OPEN measured again: %s", fake.calls[2]);
+}
+
+// A loose connector reads as the wrong part (a loose SHORT reads like an OPEN, found on the unit 2026-12-16).
+static void a_wrong_part_says_to_screw_it_on(void) {
+  ui_state_t ui = at_ranges("40m");
+  controls_event(&ui, jog(UI_PRESS));
+  controls_event(&ui, jog(UI_PRESS));
+  fake.script[0] = READS_LIKE_LOAD;
+  fake.scripted = 1;
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(on_screen(&ui, "Screw it on fully, try again"), "the likely cause first");
+}
+
 static void cancel_puts_the_previous_calibration_back(void) {
   // From the range list: nothing measured, nothing to put back.
   ui_state_t ui = at_ranges("40m");
@@ -346,6 +375,27 @@ static void the_raw_checks(void) {
         "no points: failed");
 }
 
+// Raw readings from the unit (NanoVNA-H, 40m only, 2026-12-16, Radio next-phase.md 1b): one point each.
+static const float UNIT_LOAD[1][2] = {{0.003559637f, -0.001186052f}};
+static const float UNIT_OPEN[1][2] = {{0.651776192f, -0.0171806f}};
+
+// A LOAD at the SHORT step reflects next to nothing, where a SHORT reflects as much as the OPEN.
+static void a_load_at_the_short_step(void) {
+  CHECK(cal_check(STANDARD_SHORT, UNIT_LOAD, UNIT_OPEN, UNIT_OPEN, 1) == READS_LIKE_LOAD, "the unit's load: reads like a LOAD");
+  standards();
+  set_m(L, 1); CHECK(check(STANDARD_SHORT) == READS_LIKE_LOAD, "a LOAD at SHORT: reads like a LOAD");
+}
+
+// Step 1 has nothing to compare with, so a LOAD taken there shows at step 2: the OPEN reflects far less than
+// the part after it, which a real OPEN never does. As on the unit: the load at step 1, then the open.
+static void a_load_taken_as_the_open(void) {
+  CHECK(cal_check(STANDARD_SHORT, UNIT_OPEN, UNIT_LOAD, UNIT_LOAD, 1) == OPEN_READ_LIKE_LOAD, "the unit's run");
+  standards();
+  set_m(S, 1);
+  CHECK(cal_check(STANDARD_SHORT, (const float (*)[2])M, (const float (*)[2])L, (const float (*)[2])S, N) ==
+        OPEN_READ_LIKE_LOAD, "a LOAD at OPEN, then the SHORT");
+}
+
 // Which saved slot a sweep uses (criterion 12): the narrowest covering it; none: -1.
 static void the_slot_for_a_sweep(void) {
   const cal_slot_t slots[5] = {{true, 1700000, 56000000}, {true, 78000000, 232000000}, {false, 0, 0},
@@ -378,6 +428,8 @@ int main(void) {
   the_thru_step();
   the_slot_and_the_calibration_in_use();
   the_raw_checks();
+  a_load_at_the_short_step();
+  a_load_taken_as_the_open();
   the_slot_for_a_sweep();
   ranges_hold_the_presets_listed_with_them();
   calibrate_opens_on_the_range_for_the_preset();
@@ -385,6 +437,8 @@ int main(void) {
   the_steps_go_open_short_load_then_save();
   the_one_band_slot_saves_the_presets_own_sweep();
   a_wrong_part_is_named_and_not_taken();
+  a_load_taken_as_the_open_goes_back_to_step_1();
+  a_wrong_part_says_to_screw_it_on();
   cancel_puts_the_previous_calibration_back();
   a_failed_save_says_so_and_puts_the_old_one_back();
   touch_does_what_the_jog_does();
