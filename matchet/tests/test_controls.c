@@ -177,13 +177,13 @@ static color_t text_color(const sim_text_t *t) {  // the first lit pixel of draw
       if (sim_pixel(x, y) != COLOR_BLACK) return sim_pixel(x, y);
   return COLOR_BLACK;
 }
-static bool any_volts(const ui_state_t *ui) {  // any battery text drawn: volts ending " V", or "~N%"
+static bool any_volts(const ui_state_t *ui) {  // any battery text drawn: volts ending " V", or "N%"
   sim_clear();
   controls_draw(ui);
   for (unsigned i = 0; i < sim_text_count(); i++) {
     const char *t = sim_texts()[i].text;
     const size_t n = strlen(t);
-    if ((n >= 2 && strcmp(t + n - 2, " V") == 0) || (t[0] == '~' && n >= 3 && t[n - 1] == '%')) return true;
+    if ((n >= 2 && strcmp(t + n - 2, " V") == 0) || (n >= 2 && t[n - 1] == '%' && t[0] >= '0' && t[0] <= '9')) return true;
   }
   return false;
 }
@@ -193,9 +193,10 @@ static void battery_on_home(void) {
   CHECK(!any_volts(&ui) && battery_tenths(ui.battery_mv) < 0, "not read yet: no battery shown");
   // User 2026-12-16: a percent, not volts. Voltage can't place a lithium cell's middle charge accurately
   // (Battery University BU-903), so a rough one: NanoVNA-D's icon scale (3.2-4.1 V), to the nearest 25%.
+  // No "~" in front (user 2026-12-16: close is fine).
   ui.battery_mv = 3920;
-  const sim_text_t *t = (sim_clear(), controls_draw(&ui), drawn("~75%"));
-  CHECK(t && t->x + t->w <= SCREEN_W - 4 && t->y < 28, "3.92 V (80%% of the scale): '~75%%' at the right of the title line");
+  const sim_text_t *t = (sim_clear(), controls_draw(&ui), drawn("75%"));
+  CHECK(t && t->x + t->w <= SCREEN_W - 4 && t->y < 28, "3.92 V (80%% of the scale): '75%%' at the right of the title line");
   CHECK(t && text_color(t) == COLOR_WHITE, "in white");
   CHECK(battery_percent(4300) == 100 && battery_percent(3988) == 100 && battery_percent(3987) == 75 &&
         battery_percent(3700) == 50 && battery_percent(3538) == 50 && battery_percent(3537) == 25 &&
@@ -203,12 +204,12 @@ static void battery_on_home(void) {
         "the nearest 25%%: 3.9875 V and up 100, 3.7 V 50, under 3.3125 V 0; above and below the scale clamped");
   CHECK(battery_percent(-1) < 0 && battery_percent(0) < 0, "none for no reading");
   ui.battery_mv = 3290;
-  t = (sim_clear(), controls_draw(&ui), drawn("~0%"));
+  t = (sim_clear(), controls_draw(&ui), drawn("0%"));
   CHECK(t && text_color(t) == COLOR_POOR, "under 3.3 V (3.29): the warning color");
   ui.battery_mv = -1;
   CHECK(!any_volts(&ui), "a unit that can't measure it: nothing, no guess");
   CHECK(battery_looks_same(3921, 3938), "noise inside a step: no redraw");
-  CHECK(!battery_looks_same(3290, 3310), "crossing the warning, though both show ~0%%: a redraw");
+  CHECK(!battery_looks_same(3290, 3310), "crossing the warning, though both show 0%%: a redraw");
   CHECK(!battery_looks_same(3537, 3538), "a new step: a redraw");
   CHECK(!battery_looks_same(-1, 3900), "a first reading: a redraw");
   ui.battery_mv = 4300;

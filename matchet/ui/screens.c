@@ -164,7 +164,6 @@ void draw_battery(int16_t mv) {
   const int tenths = battery_tenths(mv);
   if (tenths < 0) return;  // can't be measured on this unit: nothing, no guess
   char text[12], *p = text, *end = text + sizeof text;
-  put(&p, end, "~");  // an estimate (battery_percent)
   put_uint(&p, end, (uint32_t)battery_percent(mv), 1);
   put(&p, end, "%");
   const color_t color = mv < BATTERY_WARNING_MV ? COLOR_POOR : COLOR_WHITE;
