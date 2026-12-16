@@ -136,7 +136,7 @@ static void the_results_are_the_apps(void) {
   CHECK(shown(&ui, "Sweeping") && shown(&ui, "RG-58, VF 0.66"), "waiting, titled");
   // A longer cable aliases into a short one, clean (the simulator's 400 m read 7.5 ft): the limit is shown,
   // as the app's last report line ("Measurable up to ... with this sweep").
-  const sim_text_t *limit = shown(&ui, "to 50 ft");
+  const sim_text_t *limit = shown(&ui, "max 50 ft");  // review 2026-12-16: "to 50 ft" alone was unclear
   CHECK(limit && limit->x + limit->w <= SCREEN_W && limit->y < 20, "the sweep's limit on the title line");
   sweep(&ui, 10.0, 0.66, true, 0.5, false, 0);  // the app: open, 10.0 m, 32.81 ft, 0.50 dB at 7/14/28/50
   CHECK(shown(&ui, "Far end: open") && shown(&ui, "32.8") && shown(&ui, "ft") && shown(&ui, "10.00 m"), "open, 32.8 ft");
@@ -232,7 +232,8 @@ static void distance_to_fault_is_the_apps(void) {
   CHECK(lit(&ui, "Back") && shown(&ui, "Echoes"), "the result: Back lit, an Echoes button");
   echoes_open(&ui);
   CHECK(ui.screen == SCREEN_CABLE && ui.cable.echoes && shown(&ui, "Length") && lit(&ui, "Length"), "Echoes: the echo view");
-  CHECK(shown(&ui, "Echoes") && shown(&ui, "Res 3.3 ft") && shown(&ui, "to 50 ft"), "titled, resolution 3.26 ft, axis to 50 ft");
+  CHECK(shown(&ui, "Echoes, dB") && shown(&ui, "Resolution 3.3 ft") && shown(&ui, "to 50 ft"),
+        "titled with the axis's unit, resolution 3.26 ft spelled out, axis to 50 ft");
   CHECK(shown(&ui, "32.9 ft") && shown(&ui, "-1.0 dB") && shown(&ui, "far end"), "the far end: 32.9 ft, -1.0 dB");
   echoes_are(&ui, (const want_t[]){{131, -1.04, ECHO_FAR_END}}, 1, "open 10 m");
   const part_t short10[] = {{-0.89, 10.0, 0.66}};
@@ -261,7 +262,7 @@ static void distance_to_fault_is_the_apps(void) {
   sweep_parts(&ui, lmr45, 1);
   echoes_are(&ui, (const want_t[]){{147, -2.50, ECHO_FAR_END}}, 1, "LMR-400 45 m");
   echoes_open(&ui);
-  CHECK(shown(&ui, "147.7 ft") && shown(&ui, "Res 10.0 ft") && shown(&ui, "to 200 ft"), "147.7 ft, resolution 10.0 ft");
+  CHECK(shown(&ui, "147.7 ft") && shown(&ui, "Resolution 10.0 ft") && shown(&ui, "to 200 ft"), "147.7 ft, resolution 10.0 ft");
   const sim_text_t *back = shown(&ui, "Back");
   if (back) controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = back->x + 2, .y = back->y + 2});
   CHECK(ui.screen == SCREEN_CABLE_SETUP, "Back by touch");
@@ -333,6 +334,26 @@ static void an_echo_leaving_the_list_is_redrawn(void) {
   CHECK(pixels_changed() == 0, "the update matches a full redraw (%u pixels differ)", pixels_changed());
 }
 
+// Every coax and longest cable: the title line's two ends never touch (review 2026-12-16 longer labels).
+static void the_title_lines_never_overlap(void) {
+  for (unsigned coax = 0; coax < CABLE_COAXES; coax++)
+    for (unsigned longest = 0; longest < CABLE_LONGESTS; longest++) {
+      ui_state_t ui = started(coax, longest);
+      char limit[16];
+      snprintf(limit, sizeof limit, "max %u ft", (unsigned)cable_longest_ft(longest));
+      const sim_text_t *right = shown(&ui, limit), *left = NULL;
+      for (unsigned i = 0; i < sim_text_count(); i++)
+        if (sim_texts()[i].y < 20 && sim_texts()[i].x < 10) left = &sim_texts()[i];
+      CHECK(right && left && left->x + left->w + 6 <= right->x, "coax %u, longest %u: %s clear of the title", coax, longest, limit);
+      echoes_open(&ui);
+      const sim_text_t *res = NULL, *title = shown(&ui, "Echoes, dB");
+      for (unsigned i = 0; i < sim_text_count(); i++)
+        if (strncmp(sim_texts()[i].text, "Resolution ", 11) == 0) res = &sim_texts()[i];
+      CHECK(res && title && title->x + title->w + 6 <= res->x && res->x + res->w <= SCREEN_W,
+            "coax %u, longest %u: the resolution clear of the title", coax, longest);
+    }
+}
+
 int main(void) {
   home_has_cable_check_and_the_setup_turns_like_a_knob();
   the_sweep_is_the_apps();
@@ -341,6 +362,7 @@ int main(void) {
   distance_to_fault_is_the_apps();
   updates_end_up_as_a_full_redraw();
   an_echo_leaving_the_list_is_redrawn();
+  the_title_lines_never_overlap();
   if (failures) { printf("FAILED\n"); return 1; }
   printf("ok: cable tests\n");
   return 0;

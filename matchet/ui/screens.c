@@ -1421,7 +1421,7 @@ static void draw_cable_view(const cable_view_t *before, const cable_view_t *now)
     char limit[16];
     p = limit;
     end = limit + sizeof limit;
-    put(&p, end, "to ");
+    put(&p, end, "max ");  // review 2026-12-16: "to 50 ft" alone was unclear
     put_uint(&p, end, cable_longest_ft(now->longest), 1);
     put(&p, end, " ft");
     gfx_text(SCREEN_W - 4 - gfx_text_width(limit, &font_body), 4, limit, &font_body, COLOR_NOTICE);
@@ -1500,9 +1500,9 @@ static void draw_echo_view(const echo_view_t *before, const echo_view_t *now) {
   if (!before) {
     char res[20], axis[16], *p = res;
     gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
-    gfx_text(4, 4, "Echoes", &font_body, COLOR_WHITE);
+    gfx_text(4, 4, "Echoes, dB", &font_body, COLOR_WHITE);  // the unit of the 0 and -60 below
     const uint32_t stop = cable_stop(now->coax, now->longest);
-    put(&p, res + sizeof res, "Res ");
+    put(&p, res + sizeof res, "Resolution ");  // the app's word (fault.py): echoes closer merge
     put_tenths(&p, res + sizeof res, cable_resolution_tenths_ft(CABLE_START, stop, cable_vf(now->coax)), 1);
     put(&p, res + sizeof res, " ft");
     gfx_text(SCREEN_W - 4 - gfx_text_width(res, &font_body), 4, res, &font_body, COLOR_WHITE);
