@@ -2,6 +2,7 @@
 #include <limits.h>
 #include <string.h>
 #include "screens.h"
+#include "text.h"
 #include "gfx.h"
 #include "../restricted.h"
 #include "../tables.h"
@@ -147,7 +148,6 @@ int battery_tenths(int16_t mv) { return mv <= 0 ? -1 : (mv + 50) / 100; }
 static uint32_t battery_sig(int16_t mv) { return sig_num(sig_num(SIG_START, (uint32_t)battery_tenths(mv)), mv > 0 && mv < BATTERY_WARNING_MV); }
 bool battery_looks_same(int16_t a, int16_t b) { return battery_sig(a) == battery_sig(b); }
 
-static void put_uint(char **p, char *end, uint32_t v, int digits);
 static void put_tenths(char **p, char *end, uint32_t tenths, int places);
 void draw_battery(int16_t mv) {
   const int y = 4, h = 13, icon_w = 22;
@@ -229,21 +229,6 @@ void draw_splash(void) {
   gfx_text((SCREEN_W - gfx_text_width(name, &font_body)) / 2, SPLASH_ICON_Y + SPLASH_SIZE + 16, name, &font_body, COLOR_WHITE);
 }
 
-// Text built into a buffer without the C library's printf (it needs a heap the NanoVNA doesn't have).
-// Each appends what fits and keeps the buffer ended; *p is where the next part goes.
-static void put(char **p, char *end, const char *s) {
-  while (*s && *p < end - 1) *(*p)++ = *s++;
-  **p = 0;
-}
-
-static void put_uint(char **p, char *end, uint32_t v, int digits) {  // at least `digits` digits
-  char tmp[11];
-  int n = 0;
-  do { tmp[n++] = (char)('0' + v % 10); v /= 10; } while (v || n < digits);
-  while (n && *p < end - 1) *(*p)++ = tmp[--n];
-  **p = 0;
-}
-
 void format_mhz(char *out, size_t size, uint32_t hz) {
   char *p = out, *end = out + size;
   uint32_t part = hz % 1000000;
@@ -308,7 +293,7 @@ static int button_at(int x, int y, int count) {
 }
 
 // One preset: its name and sweep, the restricted-band notice if the sweep touches one, and its buttons.
-// Parts: 0 the name, 1 the sweep and notice, 2-6 the buttons.
+// Parts: 0 the name, 1 the sweep and notice, 2-4 the buttons.
 void draw_preset_detail(unsigned preset, unsigned focus, bool can_tune, bool can_calibrate) {
   const preset_t *p = &presets[preset < PRESET_COUNT ? preset : 0];
   char line[48];
@@ -320,17 +305,13 @@ void draw_preset_detail(unsigned preset, unsigned focus, bool can_tune, bool can
     restricted_notice(4 + 4 * LINE_H, p->start, p->stop);
   }
   part_button(2, 0, "Back", focus == BUTTON_BACK);
-  if (can_tune) part_button(3, 1, "Tune", focus == BUTTON_TUNE);
-  if (can_tune) part_button(4, 3, "SWR chart", focus == BUTTON_CHART);
-  if (can_tune) part_button(5, 4, "Smith chart", focus == BUTTON_SMITH);
-  if (can_calibrate) part_button(6, can_tune ? 8 : 2, "Calibrate", focus == BUTTON_CALIBRATE);
+  if (can_tune) part_button(3, 1, "Chart", focus == BUTTON_CHART);
+  if (can_calibrate) part_button(4, can_tune ? 8 : 2, "Calibrate", focus == BUTTON_CALIBRATE);
 }
 
 int preset_detail_button_at(int x, int y, bool can_tune, bool can_calibrate) {
   if (on_button(0, x, y)) return BUTTON_BACK;
-  if (can_tune && on_button(1, x, y)) return BUTTON_TUNE;
-  if (can_tune && on_button(3, x, y)) return BUTTON_CHART;
-  if (can_tune && on_button(4, x, y)) return BUTTON_SMITH;
+  if (can_tune && on_button(1, x, y)) return BUTTON_CHART;
   if (can_calibrate && on_button(can_tune ? 8 : 2, x, y)) return BUTTON_CALIBRATE;
   return -1;
 }
@@ -506,100 +487,10 @@ void draw_dfu(void) {
   gfx_text(4, 4 + 2 * LINE_H, "Power off and on to leave", &font_body, COLOR_WHITE);
 }
 
-// Tune Mode: the lowest SWR big, where it is and which way to trim, then the SWR under the cursor.
-// Slots: 0 title, 1 restricted notice, 2 "Lowest SWR", 3 the big value (or a status), 4-5 where and which way
-// (or a hint), 6 the cursor.
-static void set_slot(tune_view_t *v, int i, int x, int y, const char *text, const font_t *font, color_t color) {
-  char *q = v->slot[i].text;
-  put(&q, v->slot[i].text + sizeof v->slot[i].text, text);
-  v->slot[i].x = (int16_t)x;
-  v->slot[i].y = (int16_t)y;
-  v->slot[i].font = font;
-  v->slot[i].color = color;
-}
-
-void tune_view(unsigned preset, const tune_t *tune, tune_view_t *v) {
-  const preset_t *p = &presets[preset < PRESET_COUNT ? preset : 0];
-  char line[48], value[8], *q = line, *end = line + sizeof line;
-  for (int i = 0; i < TUNE_SLOTS; i++) set_slot(v, i, 4, 0, "", &font_body, COLOR_WHITE);
-  put(&q, end, p->name);
-  put(&q, end, " Tune");  // "15m Tune"
-  set_slot(v, 0, 4, 4, line, &font_body, COLOR_WHITE);
-  uint32_t low, high;
-  if (restricted_overlap(p->start, p->stop, &low, &high))
-    set_slot(v, 1, 4, 4 + LINE_H, "Restricted band: keep it brief", &font_body, COLOR_NOTICE);
-  dip_t dip = tune_dip(tune->gamma, tune->count);
-  if (tune->count < 2) { set_slot(v, 3, 4, 76, "Sweeping...", &font_body, COLOR_WHITE); return; }
-  if (!dip.found) { set_slot(v, 3, 4, 76, "No reading", &font_body, COLOR_NOTICE); return; }
-  set_slot(v, 2, 4, 52, "Lowest SWR", &font_body, COLOR_WHITE);
-  format_swr(value, sizeof value, dip.swr);
-  set_slot(v, 3, (SCREEN_W - gfx_text_width(value, &font_big)) / 2, 76, value, &font_big, COLOR_WHITE);
-  if (dip.swr >= 9.995f) {  // off the scale everywhere: there's no dip to name or trim to
-    set_slot(v, 4, 4, 128, "SWR above 10", &font_body, COLOR_NOTICE);
-    set_slot(v, 5, 4, 128 + LINE_H, "Is the antenna attached?", &font_body, COLOR_NOTICE);
-    return;
-  }
-  const uint32_t hz = tune_hz(p->start, p->stop, tune->count, dip.index);
-  q = line;
-  put(&q, end, "at ");
-  format_mhz_khz(q, (size_t)(end - q), hz);
-  q += strlen(q);
-  put(&q, end, " MHz");
-  set_slot(v, 4, 4, 128, line, &font_body, COLOR_WHITE);
-  static const char *const sides[] = {"Below the band: shorten", "In the band", "Above the band: lengthen"};
-  dip_side_t side = tune_side(hz, p->low, p->high);
-  set_slot(v, 5, 4, 128 + LINE_H, sides[side], &font_body, side == DIP_IN ? COLOR_WHITE : COLOR_NOTICE);
-  const unsigned c = tune->cursor < tune->count ? tune->cursor : 0;
-  q = line;
-  put(&q, end, "Cursor ");  // the point the jog moves (UI review 2026-12-15: unlabeled, it read as a second dip)
-  format_mhz_khz(q, (size_t)(end - q), tune_hz(p->start, p->stop, tune->count, c));
-  q += strlen(q);
-  put(&q, end, " MHz: ");
-  if (format_swr(value, sizeof value, tune_swr(tune->gamma[c]))) { put(&q, end, "SWR "); put(&q, end, value); }
-  else put(&q, end, "no reading");
-  set_slot(v, 6, 4, 212, line, &font_body, COLOR_WHITE);
-}
-
-static bool same_slot(const tune_slot_t *a, const tune_slot_t *b) {
-  return a->x == b->x && a->y == b->y && a->font == b->font && a->color == b->color && strcmp(a->text, b->text) == 0;
-}
-
-void draw_tune_view(const tune_view_t *before, const tune_view_t *now) {
-  if (!before) {
-    gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
-    button(0, "Back", true);
-  }
-  for (int i = 0; i < TUNE_SLOTS; i++) {
-    const tune_slot_t *n = &now->slot[i];
-    if (before) {
-      const tune_slot_t *b = &before->slot[i];
-      if (same_slot(b, n)) continue;
-      if (b->text[0]) gfx_fill(0, b->y, SCREEN_W, b->font->height, COLOR_BLACK);  // the old line's strip
-    }
-    if (n->text[0]) {
-      if (before) gfx_fill(0, n->y, SCREEN_W, n->font->height, COLOR_BLACK);
-      gfx_text(n->x, n->y, n->text, n->font, n->color);
-    }
-  }
-}
-
-// Scratch for drawing a whole Tune or Chart screen: static, as the NanoVNA's sweep thread has a small stack,
+// Scratch for drawing a whole screen: static, as the NanoVNA's sweep thread has a small stack,
 // and shared, as RAM is short and one screen draws at a time.
-static union { tune_view_t tune; chart_view_t chart; check_view_t check; transformer_view_t transformer;
+static union { chart_view_t chart; check_view_t check; transformer_view_t transformer;
                 cable_view_t cable; echo_view_t echo; } scratch;
-
-void draw_tune(unsigned preset, const tune_t *tune) {
-  tune_view(preset, tune, &scratch.tune);
-  draw_tune_view(NULL, &scratch.tune);
-}
-
-void draw_tune_update(unsigned preset, const tune_t *tune, tune_view_t *shown, bool on_lcd) {
-  tune_view(preset, tune, &scratch.tune);
-  draw_tune_view(on_lcd ? shown : NULL, &scratch.tune);
-  *shown = scratch.tune;
-}
-
-bool tune_back_at(int x, int y) { return on_button(0, x, y); }
 
 // Charts.
 static int chart_x(uint32_t from, uint32_t to, uint32_t hz) {
@@ -1181,7 +1072,7 @@ void draw_sweep_setup(const ui_state_t *ui) {
   format_hz(stop, sizeof stop, s->stop);
   format_hz(step, sizeof step, sweep_step_hz(s->step));
   clear_screen();
-  title(ui->smith ? "Smith chart" : "SWR chart");
+  title("Chart: any range");
   setup_part_row(SWEEP_START, "Start", start, ui->focus == SWEEP_START);
   setup_part_row(SWEEP_STOP, "Stop", stop, ui->focus == SWEEP_STOP);
   setup_part_row(SWEEP_STEP, "Step", step, ui->focus == SWEEP_STEP);

@@ -1,6 +1,7 @@
 /* Tune Mode's arithmetic (tune.h). */
 #include <math.h>
 #include <string.h>
+#include "text.h"
 #include "tune.h"
 
 #ifdef MATCHET_UI
@@ -82,15 +83,12 @@ unsigned tune_trim_inch_tenths(uint32_t dip_hz, uint32_t low, uint32_t high) {
 void format_length(char *out, size_t size, unsigned inch_tenths) {
   const bool feet = inch_tenths >= 1000;
   const unsigned t = feet ? (inch_tenths + 6) / 12 : inch_tenths;  // tenths of a foot
-  char digits[12];
-  unsigned n = 0, whole = t / 10;
-  do { digits[n++] = (char)('0' + whole % 10); whole /= 10; } while (whole && n < sizeof digits);
-  size_t i = 0;
-  while (n && i + 1 < size) out[i++] = digits[--n];
-  const char *rest = feet ? " ft" : " in";
-  char tail[6] = {'.', (char)('0' + t % 10), rest[0], rest[1], rest[2], 0};
-  for (unsigned k = 0; tail[k] && i + 1 < size; k++) out[i++] = tail[k];
-  if (size) out[i] = 0;
+  char *p = out, *end = out + size;
+  if (!size) return;
+  put_uint(&p, end, t / 10, 1);
+  put(&p, end, ".");
+  put_uint(&p, end, t % 10, 1);
+  put(&p, end, feet ? " ft" : " in");
 }
 
 void tune_graph_range(uint32_t start, uint32_t stop, uint32_t low, uint32_t high, uint32_t *from, uint32_t *to) {
@@ -145,41 +143,26 @@ span_t tune_span(const float (*gamma)[2], unsigned count, uint32_t start, uint32
   return s;
 }
 
-static char *put_text(char *p, char *end, const char *s) {
-  while (*s && p < end - 1) *p++ = *s++;
-  *p = 0;
-  return p;
-}
-
-static char *put_number(char *p, char *end, unsigned n, unsigned digits) {  // at least `digits` digits
-  char d[12];
-  unsigned k = 0;
-  do { d[k++] = (char)('0' + n % 10); n /= 10; } while (n || k < digits);
-  while (k && p < end - 1) *p++ = d[--k];
-  *p = 0;
-  return p;
-}
-
 void format_span(char *out, size_t size, const span_t *span, uint32_t band_low, uint32_t band_high) {
   char *p = out, *end = out + size;
   out[0] = 0;
   if (!span->found || size < 16) return;
-  p = put_text(p, end, "2:1 ");
-  if (band_high && span->low <= band_low && span->high >= band_high) { put_text(p, end, "whole band"); return; }
+  put(&p, end, "2:1 ");
+  if (band_high && span->low <= band_low && span->high >= band_high) { put(&p, end, "whole band"); return; }
   const uint32_t hz = span->high - span->low;
-  if (hz < 1000) { put_text(p, end, "under 1 kHz"); return; }
+  if (hz < 1000) { put(&p, end, "under 1 kHz"); return; }
   const char *plus = span->low_open || span->high_open ? "+" : "";
   const unsigned khz = (hz + 500) / 1000;
   if (khz < 1000) {
-    p = put_number(p, end, khz, 1);
-    p = put_text(p, end, plus);
-    put_text(p, end, " kHz");
+    put_uint(&p, end, khz, 1);
+    put(&p, end, plus);
+    put(&p, end, " kHz");
   } else {
-    p = put_number(p, end, khz / 1000, 1);
-    p = put_text(p, end, ".");
-    p = put_number(p, end, khz % 1000, 3);
-    p = put_text(p, end, plus);
-    put_text(p, end, " MHz");
+    put_uint(&p, end, khz / 1000, 1);
+    put(&p, end, ".");
+    put_uint(&p, end, khz % 1000, 3);
+    put(&p, end, plus);
+    put(&p, end, " MHz");
   }
 }
 

@@ -94,7 +94,8 @@ static void home_is_a_column_of_buttons(void) {
   controls_event(&ui, jog(UI_RIGHT));
   CHECK(lit(&ui, "Check all bands"), "right: down to Check all bands");
   for (int i = 0; i < 5; i++) controls_event(&ui, jog(UI_RIGHT));  // past the end: stays
-  CHECK(lit(&ui, "Smith chart"), "the last (Smith chart) stays lit");
+  CHECK(lit(&ui, "Chart"), "the last (Chart) stays lit");
+  CHECK(!on_screen(&ui, "SWR chart") && !on_screen(&ui, "Smith chart"), "one Chart button, its switch for Smith");
   for (int i = 0; i < 7; i++) controls_event(&ui, jog(UI_LEFT));
   CHECK(lit(&ui, "Bands"), "left past the top: Bands");
   controls_init(&ui, &sweeps);
@@ -103,7 +104,7 @@ static void home_is_a_column_of_buttons(void) {
   CHECK(ui.screen == SCREEN_TRANSFORMER_SETUP, "a tap opens Test transformer");
   controls_init(&ui, NULL);
   CHECK(on_screen(&ui, "Bands") && !on_screen(&ui, "Check all bands") && !on_screen(&ui, "Test balun") &&
-        !on_screen(&ui, "Cable check") && !on_screen(&ui, "SWR chart") && !on_screen(&ui, "Smith chart"),
+        !on_screen(&ui, "Cable check") && !on_screen(&ui, "Chart"),
         "no sweeps: only Bands");
   controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_PRESS));
@@ -227,9 +228,9 @@ static void settings(void) {
   ui_state_t ui;
   controls_init(&ui, &with_settings);
   touch_cals = dfus = 0;
-  const sim_text_t *s = (sim_clear(), controls_draw(&ui), drawn("Settings")), *m = drawn("Smith chart");
-  CHECK(s && m && m->y < s->y, "Settings is last on Home, below Smith chart");
-  CHECK(sim_check(why, sizeof why), "Home's seven buttons fit (%s)", why);
+  const sim_text_t *s = (sim_clear(), controls_draw(&ui), drawn("Settings")), *m = drawn("Chart");
+  CHECK(s && m && m->y < s->y, "Settings is last on Home, below Chart");
+  CHECK(sim_check(why, sizeof why), "Home's six buttons fit (%s)", why);
   for (int i = 0; i < 9; i++) controls_event(&ui, jog(UI_RIGHT));
   CHECK(lit(&ui, "Settings"), "the jog reaches Settings");
   controls_event(&ui, jog(UI_PRESS));
@@ -267,7 +268,7 @@ static void settings(void) {
   CHECK(ui.screen == SCREEN_SETTINGS, "a tap opens Settings");
   const nanovna_ops_t only_dfu = {.dfu = count_dfu};
   controls_init(&ui, &only_dfu);
-  CHECK(on_screen(&ui, "Bands") && on_screen(&ui, "Settings") && !on_screen(&ui, "SWR chart"),
+  CHECK(on_screen(&ui, "Bands") && on_screen(&ui, "Settings") && !on_screen(&ui, "Chart"),
         "no sweeps: Bands and Settings");
   controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_PRESS));

@@ -1,5 +1,6 @@
 /* Home's charts over any range: the setup's arithmetic and the cursor's text (sweep.h). */
 #include "sweep.h"
+#include "text.h"
 #include "tune.h"
 
 static const uint32_t steps[SWEEP_STEPS] = {1000, 10000, 100000, 1000000, 10000000, 100000000};
@@ -37,20 +38,9 @@ void sweep_turn(sweep_t *s, unsigned option, int by) {
 
 bool sweep_harmonics(const sweep_t *s) { return s->stop > SWEEP_HARMONICS_HZ; }
 
-static void put(char **p, char *end, const char *s) {
-  while (*s && *p < end - 1) *(*p)++ = *s++;
-  **p = 0;
-}
-static void put_uint(char **p, char *end, uint32_t n) {
-  char digits[12];
-  int i = 0;
-  do { digits[i++] = (char)('0' + n % 10); n /= 10; } while (n);
-  while (i && *p < end - 1) *(*p)++ = digits[--i];
-  **p = 0;
-}
 // whole.part with part's 3 digits, trailing zeros dropped: 1.05, 7.157, 900
 static void put_thousandths(char **p, char *end, uint32_t whole, uint32_t part) {
-  put_uint(p, end, whole);
+  put_uint(p, end, whole, 1);
   if (!part) return;
   char frac[5] = {'.', (char)('0' + part / 100), (char)('0' + part / 10 % 10), (char)('0' + part % 10), 0};
   for (int i = 3; frac[i] == '0'; i--) frac[i] = 0;
@@ -61,7 +51,7 @@ void format_hz(char *out, size_t size, uint32_t hz) {
   char *p = out, *end = out + size;
   if (!size) return;
   out[0] = 0;
-  if (hz < 1000) { put_uint(&p, end, hz); put(&p, end, " Hz"); return; }
+  if (hz < 1000) { put_uint(&p, end, hz, 1); put(&p, end, " Hz"); return; }
   if (hz < 1000000) { put_thousandths(&p, end, hz / 1000, hz % 1000); put(&p, end, " kHz"); return; }
   const uint32_t khz = (uint32_t)(((uint64_t)hz + 500) / 1000);  // to the kHz
   put_thousandths(&p, end, khz / 1000, khz % 1000);
@@ -84,9 +74,9 @@ bool format_impedance(char *out, size_t size, const float gamma[2]) {
   }
   const int32_t R = ohms(r / d), X = ohms(x / d);
   if (R < 0) put(&p, end, "-");
-  put_uint(&p, end, (uint32_t)(R < 0 ? -R : R));
+  put_uint(&p, end, (uint32_t)(R < 0 ? -R : R), 1);
   put(&p, end, X < 0 ? "-j" : "+j");
-  put_uint(&p, end, (uint32_t)(X < 0 ? -X : X));
+  put_uint(&p, end, (uint32_t)(X < 0 ? -X : X), 1);
   put(&p, end, " ohm");
   return true;
 }

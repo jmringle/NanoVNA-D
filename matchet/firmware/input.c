@@ -56,10 +56,9 @@ uint8_t operation_requested = OP_NONE;
 
 static ui_state_t state;
 static bool redraw = true;
-// Tune Mode redraws only the lines that changed (a whole-screen redraw after each sweep flashes): what's
-// on the LCD, while it's Tune Mode's and nothing has drawn over it.
-// Charts do the same with the trace. One screen at a time, so they share the memory.
-static union { tune_view_t tune; chart_view_t chart; check_view_t check; transformer_view_t transformer;
+// Sweeping screens redraw only what changed (a whole-screen redraw after each sweep flashes): what's on the
+// LCD, while it's that screen's and nothing has drawn over it. One screen at a time, so they share the memory.
+static union { chart_view_t chart; check_view_t check; transformer_view_t transformer;
                 cable_shown_t cable; } shown;
 static bool view_on_lcd;  // shown.<screen> is what's on the LCD
 
@@ -407,7 +406,7 @@ static void init_EXT(void) {
 }
 #endif
 
-// Tune Mode on the NanoVNA: sweep the preset's range; the main loop keeps sweeping it. The sweep that
+// Charts on the NanoVNA: sweep the preset's range; the main loop keeps sweeping it. The sweep that
 // finishes in the same loop as the change was of the old range, so it's skipped.
 static bool skip_next_sweep;
 
@@ -539,7 +538,7 @@ static const nanovna_ops_t ops = {.tune = tune_sweep, .stop = stop_sweep, .touch
 #endif
 };
 
-// A sweep finished (main.c asks for REDRAW_PLOT): in Tune Mode, Charts or Antenna Check, its S11 per point
+// A sweep finished (main.c asks for REDRAW_PLOT): in Charts or Antenna Check, its S11 per point
 // (measured[0], already calibrated) goes to the controls, which work out SWR (ui/tune.c, tested on the PC);
 // S21 (measured[1]: NanoVNA-D sweeps both ports every time, get_sweep_mask) to the choke and loss tests.
 // The check asks for its next band from in here: the skip covers that change too.
@@ -576,9 +575,7 @@ void draw_all(void) {
   static screen_t shown_screen;
   if (state.screen != shown_screen) view_on_lcd = false;  // another screen: draw it whole
   shown_screen = state.screen;
-  if (state.screen == SCREEN_TUNE) {
-    draw_tune_update(state.selected, &state.tune, &shown.tune, view_on_lcd);
-  } else if (state.screen == SCREEN_CHART || state.screen == SCREEN_SWEEP) {
+  if (state.screen == SCREEN_CHART || state.screen == SCREEN_SWEEP) {
     draw_chart_update(&state, &shown.chart, view_on_lcd);
   } else if (state.screen == SCREEN_CHECK) {
     draw_check_update(&state, &shown.check, view_on_lcd);

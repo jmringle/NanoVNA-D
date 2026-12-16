@@ -61,9 +61,7 @@ static unsigned wizard(unsigned preset, const char *folder, bool saves) {
   press(&ui);  // Home: Bands
   ui.selected = preset;
   press(&ui);
-  right(&ui);  // Tune
-  right(&ui);  // SWR chart
-  right(&ui);  // Smith chart
+  right(&ui);  // Chart
   right(&ui);  // Calibrate
   snprintf(name, sizeof name, "cal-%02u-detail", preset); shot(&ui, folder, name); shots++;
   press(&ui);
@@ -88,40 +86,6 @@ static unsigned wizard(unsigned preset, const char *folder, bool saves) {
   return shots;
 }
 
-// Tune Mode for one preset: before the first sweep, the dip below, in and above the band with the cursor at
-// both ends, no reading at all, and off the scale.
-static unsigned tune(unsigned preset, const char *folder) {
-  ui_state_t ui;
-  char name[64];
-  float g[TUNE_POINTS][2];  // gamma on the real axis for SWR s: (s - 1) / (s + 1)
-  unsigned shots = 0;
-  controls_init(&ui, &sim_ops);
-  press(&ui);  // Home: Bands
-  ui.selected = preset;
-  press(&ui);
-  right(&ui);
-  press(&ui);
-  snprintf(name, sizeof name, "tune-%02u-start", preset); shot(&ui, folder, name); shots++;
-  const unsigned dips[] = {0, 50, 100};
-  for (unsigned d = 0; d < 3; d++) {
-    for (unsigned i = 0; i < TUNE_POINTS; i++) {
-      const float s = 1.1f + 0.2f * (float)(i > dips[d] ? i - dips[d] : dips[d] - i);
-      g[i][0] = (s - 1.0f) / (s + 1.0f);
-      g[i][1] = 0.1f * (float)((int)i - 50) / 50.0f;  // some reactance, for the Smith chart
-    }
-    controls_sweep(&ui, (const float (*)[2])g, TUNE_POINTS);
-    for (int i = 0; i < TUNE_POINTS; i++) controls_event(&ui, (ui_event_t){.kind = d == 1 ? UI_LEFT : UI_RIGHT});
-    snprintf(name, sizeof name, "tune-%02u-dip-%u", preset, d); shot(&ui, folder, name); shots++;
-  }
-  for (unsigned i = 0; i < TUNE_POINTS; i++) g[i][0] = g[i][1] = 0.0f / 0.0f;
-  controls_sweep(&ui, (const float (*)[2])g, TUNE_POINTS);
-  snprintf(name, sizeof name, "tune-%02u-none", preset); shot(&ui, folder, name); shots++;
-  for (unsigned i = 0; i < TUNE_POINTS; i++) { g[i][0] = 1.0f; g[i][1] = 0.0f; }
-  controls_sweep(&ui, (const float (*)[2])g, TUNE_POINTS);
-  snprintf(name, sizeof name, "tune-%02u-off-scale", preset); shot(&ui, folder, name); shots++;
-  return shots;
-}
-
 // Charts for one preset: both charts with the cursor at each end of the band and each button focused, no
 // reading, and nothing attached.
 static unsigned chart(unsigned preset, const char *folder) {
@@ -133,8 +97,7 @@ static unsigned chart(unsigned preset, const char *folder) {
   press(&ui);  // Home: Bands
   ui.selected = preset;
   press(&ui);
-  right(&ui);
-  right(&ui);
+  right(&ui);  // Back, Chart
   press(&ui);
   for (unsigned i = 0; i < TUNE_POINTS; i++) {  // a dip at point 40, swinging from capacitive to inductive
     const float s = 1.1f + 0.08f * (float)(i > 40 ? i - 40 : 40 - i);
@@ -381,17 +344,11 @@ static unsigned sweep_charts(const char *folder) {
   unsigned shots = 0;
   controls_init(&ui, &sim_ops);
   for (unsigned i = 0; i < 4; i++) right(&ui);
-  shot(&ui, folder, "sweep-home-swr"); shots++;
-  right(&ui);
-  shot(&ui, folder, "sweep-home-smith"); shots++;
-  for (unsigned smith = 0; smith < 2; smith++) {
-    controls_init(&ui, &sim_ops);
-    for (unsigned i = 0; i < 4 + smith; i++) right(&ui);
-    press(&ui);
-    for (unsigned f = 0; f < 5; f++) {  // Start, Stop, Step, then Chart, then left to Back
-      snprintf(name, sizeof name, "sweep-setup-%u-focus-%u", smith, f); shot(&ui, folder, name); shots++;
-      if (f < 3) press(&ui); else controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
-    }
+  shot(&ui, folder, "sweep-home-chart"); shots++;
+  press(&ui);
+  for (unsigned f = 0; f < 5; f++) {  // Start, Stop, Step, then Chart, then left to Back
+    snprintf(name, sizeof name, "sweep-setup-focus-%u", f); shot(&ui, folder, name); shots++;
+    if (f < 3) press(&ui); else controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
   }
   controls_event(&ui, (ui_event_t){.kind = UI_LEFT});  // Start
   for (unsigned i = 0; i < 3; i++) controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
@@ -458,7 +415,6 @@ int main(int argc, char **argv) {
     screens += 2;
   }
   for (unsigned i = 0; i < PRESET_COUNT; i++) screens += wizard(i, argv[1], i != 0);
-  for (unsigned i = 0; i < PRESET_COUNT; i++) screens += tune(i, argv[1]);
   for (unsigned i = 0; i < PRESET_COUNT; i++) screens += chart(i, argv[1]);  // 160m: a failed save
   screens += check(CHECK_HF, argv[1]) + check(CHECK_VHF, argv[1]);
   screens += transformer(argv[1]);
@@ -482,7 +438,7 @@ int main(int argc, char **argv) {
     }
     screens += 6;
   }
-  {  // Settings (Settings criterion 6): Home with seven buttons, Settings, the question with each button lit
+  {  // Settings (Settings criterion 6): Home with six buttons, Settings, the question with each button lit
     static const nanovna_ops_t settings_ops = {.tune = sim_tune, .touch_cal = sim_touch_cal, .dfu = sim_dfu};
     ui_state_t ui;
     controls_init(&ui, &settings_ops);

@@ -5,7 +5,7 @@ CC ?= cc
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=undefined -fno-sanitize-recover=all
 OUT ?= build
 LDLIBS = -lm  # the cable check's atan2f and log10f: Linux keeps them in libm, macOS in libc
-UI = ui/gfx.c ui/font_body.c ui/screens.c ui/controls.c ui/cal_ranges.c ui/cal_check.c ui/tune.c ui/check.c ui/transformer.c ui/port2.c ui/cable.c ui/sweep.c ui/jog.c ui/font_big.c tables.c restricted.c
+UI = ui/text.c ui/gfx.c ui/font_body.c ui/screens.c ui/controls.c ui/cal_ranges.c ui/cal_check.c ui/tune.c ui/check.c ui/transformer.c ui/port2.c ui/cable.c ui/sweep.c ui/jog.c ui/font_big.c tables.c restricted.c
 
 .PHONY: test sim-test tables-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test port2-test cable-test sweep-test jog-test redraw-test fast-math-test sim
 test: tables-test sim-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test port2-test cable-test sweep-test jog-test redraw-test fast-math-test

@@ -27,7 +27,7 @@ int preset_list_row_at(const preset_list_t *list, int x, int y);  // the row und
 
 // The detail screen's buttons: Back and Tune along the bottom, Calibrate across above them. A button is
 // left out when there's no NanoVNA function for it; `focus` is the one the jog is on.
-enum { BUTTON_BACK, BUTTON_TUNE, BUTTON_CHART, BUTTON_CALIBRATE, BUTTON_SMITH };  // the charts are there when Tune is
+enum { BUTTON_BACK, BUTTON_CHART, BUTTON_CALIBRATE };
 void draw_preset_detail(unsigned preset, unsigned focus, bool can_tune, bool can_calibrate);
 int preset_detail_button_at(int x, int y, bool can_tune, bool can_calibrate);  // a BUTTON_, or -1
 
@@ -42,19 +42,8 @@ int cal_step_button_at(int x, int y, bool thru);
 void draw_cal_done(unsigned range, unsigned preset, bool saved);
 bool cal_done_button_at(int x, int y);                  // OK
 
-// Tune Mode as fixed slots of text, so an update redraws only the slots that changed (a whole-screen redraw
-// after every sweep flashes on the NanoVNA). An empty text: nothing in that slot.
-#define TUNE_SLOTS 7
+// A line of text on a chart screen, so an update redraws only the lines that changed.
 typedef struct { char text[32]; int16_t x, y; color_t color; const font_t *font; } tune_slot_t;
-typedef struct { tune_slot_t slot[TUNE_SLOTS]; } tune_view_t;
-
-void tune_view(unsigned preset, const tune_t *tune, tune_view_t *out);
-void draw_tune_view(const tune_view_t *before, const tune_view_t *now);  // before NULL: the whole screen
-void draw_tune(unsigned preset, const tune_t *tune);                     // the whole screen
-// Draw what changed since `shown` (all of it if it isn't on the LCD), then make `shown` what's on it now.
-// The NanoVNA keeps only `shown`: the new view is built in the drawing code's own scratch.
-void draw_tune_update(unsigned preset, const tune_t *tune, tune_view_t *shown, bool on_lcd);
-bool tune_back_at(int x, int y);
 
 // Charts. The SWR graph: the band from CHART_LEFT to CHART_RIGHT (the sweep's margins aren't drawn), SWR 1 (CHART_BOTTOM) to the scale's top
 // (CHART_TOP), higher clipped at the top. The Smith chart: a circle of SMITH_R around SMITH_X, SMITH_Y,
@@ -70,7 +59,7 @@ int chart_band_x(unsigned preset, uint32_t hz);  // outside the band: held at it
 int chart_swr_y(float swr, unsigned top);                    // -1 for not a number
 bool chart_smith_point(const float gamma[2], int *x, int *y);  // outside the circle: on its edge; false: NaN
 
-// What a chart screen shows: text slots as Tune Mode's (name, restricted, "Best SWR at ...", the value
+// What a chart screen shows: text slots (name, restricted, "Best SWR at ...", the value
 // big, which way to trim and how much, the cursor), the trace's points (255: none), the cursor and the
 // scale. The focus: 0 the cursor, 1 Back, 2 the switch.
 // Slot 7: the 2:1 bandwidth in words, between the SWR graph's edge labels; span_x0..span_x1 its bar under
@@ -89,7 +78,7 @@ enum { CHART_FOCUS_CURSOR, CHART_FOCUS_BACK, CHART_FOCUS_SWITCH, CHART_FOCUS_TYP
 void chart_view(const ui_state_t *ui, chart_view_t *out);
 void draw_chart_view(const chart_view_t *before, const chart_view_t *now);  // before NULL: the whole screen
 void draw_chart(const ui_state_t *ui);                                       // the whole screen
-void draw_chart_update(const ui_state_t *ui, chart_view_t *shown, bool on_lcd);  // as draw_tune_update
+void draw_chart_update(const ui_state_t *ui, chart_view_t *shown, bool on_lcd);  // on_lcd false: the whole screen
 int chart_button_at(int x, int y);  // CHART_FOCUS_BACK, _SWITCH or _TYPE, or -1
 
 // Antenna Check. Each row is kept as a few bytes, not text (RAM is short): a row redraws when they change.

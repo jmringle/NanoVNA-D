@@ -2900,11 +2900,61 @@ typedef struct {
 // Command can run in load script
 #define CMD_RUN_IN_LOAD 8
 
+#ifdef MATCHET_UI
+// Matchet's build leaves these commands out of the table below (user, 2026-12-16): they set up NanoVNA-D's own
+// screen (trace, marker, ...), duplicate Matchet's Settings (touchcal, touchtest), or tweak what nothing here
+// uses (time, dump, usart, ...). Neither the Matchet app nor NanoVNA-Saver 0.7.3 sends any of them. Named here
+// only so the compiler doesn't warn they're unused; nothing refers to this list, so the linker drops them all.
+// Each sits inside the same #ifdef as its table entry.
+static void (*const matchet_left_out[])(int argc, char *argv[]) __attribute__((unused)) = {
+#ifdef ENABLE_SCANBIN_COMMAND
+  cmd_scan_bin,
+#endif
+#ifdef __USE_RTC__
+  cmd_time,
+#endif
+#ifdef ENABLED_DUMP_COMMAND
+  cmd_dump,
+#endif
+  cmd_touchcal,
+  cmd_touchtest,
+  cmd_trace,
+  cmd_marker,
+  cmd_edelay,
+  cmd_s21offset,
+#ifdef __VNA_MEASURE_MODULE__
+  cmd_measure,
+#endif
+#ifdef __REMOTE_DESKTOP__
+  cmd_refresh,
+#endif
+#ifdef __USE_SMOOTH__
+  cmd_smooth,
+#endif
+#ifdef ENABLE_CONFIG_COMMAND
+  cmd_config,
+#endif
+#if defined(__USE_SERIAL_CONSOLE__) && defined(ENABLE_USART_COMMAND)
+  cmd_usart_cfg,
+  cmd_usart,
+#endif
+#ifdef ENABLE_TRANSFORM_COMMAND
+  cmd_transform,
+#endif
+  cmd_threshold,
+#ifdef ENABLE_COLOR_COMMAND
+  cmd_color,
+#endif
+};
+#endif
+
 static const VNAShellCommand commands[] =
 {
     {"scan"        , cmd_scan        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #ifdef ENABLE_SCANBIN_COMMAND
+#ifndef MATCHET_UI
     {"scan_bin"    , cmd_scan_bin    , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
+#endif
 #endif
     {"data"        , cmd_data        , 0},
     {"frequencies" , cmd_frequencies , 0},
@@ -2916,7 +2966,9 @@ static const VNAShellCommand commands[] =
 #endif
     {"bandwidth"   , cmd_bandwidth   , CMD_RUN_IN_LOAD},
 #ifdef __USE_RTC__
+#ifndef MATCHET_UI
     {"time"        , cmd_time        , CMD_RUN_IN_UI},
+#endif
 #endif
 #ifdef ENABLE_SD_CARD_COMMAND
     {"sd_list"     , cmd_sd_list     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
@@ -2929,7 +2981,9 @@ static const VNAShellCommand commands[] =
     {"saveconfig"  , cmd_saveconfig  , CMD_RUN_IN_LOAD},
     {"clearconfig" , cmd_clearconfig , CMD_RUN_IN_LOAD},
 #ifdef ENABLED_DUMP_COMMAND
+#ifndef MATCHET_UI
     {"dump"        , cmd_dump        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
+#endif
 #endif
 #ifdef ENABLE_PORT_COMMAND
     {"port"        , cmd_port        , CMD_RUN_IN_LOAD},
@@ -2946,8 +3000,12 @@ static const VNAShellCommand commands[] =
 #ifdef ENABLE_TEST_COMMAND
     {"test"        , cmd_test        , 0},
 #endif
+#ifndef MATCHET_UI
     {"touchcal"    , cmd_touchcal    , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
+#endif
+#ifndef MATCHET_UI
     {"touchtest"   , cmd_touchtest   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
+#endif
     {"pause"       , cmd_pause       , CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
     {"resume"      , cmd_resume      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
 #ifdef __SD_CARD_LOAD__
@@ -2956,16 +3014,28 @@ static const VNAShellCommand commands[] =
     {"cal"         , cmd_cal         , CMD_WAIT_MUTEX},
     {"save"        , cmd_save        , CMD_RUN_IN_LOAD},
     {"recall"      , cmd_recall      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
+#ifndef MATCHET_UI
     {"trace"       , cmd_trace       , CMD_RUN_IN_LOAD},
+#endif
+#ifndef MATCHET_UI
     {"marker"      , cmd_marker      , CMD_RUN_IN_LOAD},
+#endif
+#ifndef MATCHET_UI
     {"edelay"      , cmd_edelay      , CMD_RUN_IN_LOAD},
+#endif
+#ifndef MATCHET_UI
     {"s21offset"   , cmd_s21offset   , CMD_RUN_IN_LOAD},
+#endif
     {"capture"     , cmd_capture     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
 #ifdef __VNA_MEASURE_MODULE__
+#ifndef MATCHET_UI
     {"measure"     , cmd_measure     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
 #endif
+#endif
 #ifdef __REMOTE_DESKTOP__
+#ifndef MATCHET_UI
     {"refresh"     , cmd_refresh     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+#endif
     {"touch"       , cmd_touch       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
     {"release"     , cmd_release     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
 #endif
@@ -2973,31 +3043,45 @@ static const VNAShellCommand commands[] =
     {"tcxo"        , cmd_tcxo        , CMD_RUN_IN_LOAD},
     {"reset"       , cmd_reset       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_LOAD},
 #ifdef __USE_SMOOTH__
+#ifndef MATCHET_UI
     {"smooth"      , cmd_smooth      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
 #endif
+#endif
 #ifdef ENABLE_CONFIG_COMMAND
+#ifndef MATCHET_UI
     {"config"      , cmd_config      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
+#endif
 #endif
 #ifdef __USE_SERIAL_CONSOLE__
 #ifdef ENABLE_USART_COMMAND
+#ifndef MATCHET_UI
     {"usart_cfg"   , cmd_usart_cfg   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
+#endif
+#ifndef MATCHET_UI
     {"usart"       , cmd_usart       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
+#endif
 #endif
 #endif
 #ifdef ENABLE_VBAT_OFFSET_COMMAND
     {"vbat_offset" , cmd_vbat_offset , CMD_RUN_IN_LOAD},
 #endif
 #ifdef ENABLE_TRANSFORM_COMMAND
+#ifndef MATCHET_UI
     {"transform"   , cmd_transform   , CMD_RUN_IN_LOAD},
 #endif
+#endif
+#ifndef MATCHET_UI
     {"threshold"   , cmd_threshold   , CMD_RUN_IN_LOAD},
+#endif
     {"help"        , cmd_help        , 0},
 #ifdef ENABLE_INFO_COMMAND
     {"info"        , cmd_info        , 0},
 #endif
     {"version"     , cmd_version     , 0},
 #ifdef ENABLE_COLOR_COMMAND
+#ifndef MATCHET_UI
     {"color"       , cmd_color       , CMD_RUN_IN_LOAD},
+#endif
 #endif
 #ifdef ENABLE_I2C_COMMAND
     {"i2c"         , cmd_i2c         , CMD_WAIT_MUTEX},

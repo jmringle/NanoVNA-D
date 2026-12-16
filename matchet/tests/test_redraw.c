@@ -135,9 +135,9 @@ static void setups(void) {
     walk(&ui, walk_setup, sizeof walk_setup / sizeof walk_setup[0], which == 2 ? "transformer setup" : "cable setup");
     repeat(&ui, UI_RIGHT, 12, "setup option round");
   }
-  for (unsigned smith = 0; smith < 2; smith++) {
+  {  // Home's Chart: one setup (the chart's own switch gives Smith)
     controls_init(&ui, &ops);
-    for (unsigned i = 0; i < 4 + smith; i++) controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
+    for (unsigned i = 0; i < 4; i++) controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
     controls_event(&ui, (ui_event_t){.kind = UI_PRESS});
     repeat(&ui, UI_LEFT, 3, "Start down to the limit");
     repeat(&ui, UI_RIGHT, 12, "Start up");  // 600 Hz, 1, 2 ... MHz: across 15.205's 8.291-8.294 MHz

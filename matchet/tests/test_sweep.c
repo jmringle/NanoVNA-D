@@ -74,8 +74,7 @@ static ui_state_t from_home(unsigned steps) {
   ev(&ui, UI_PRESS);
   return ui;
 }
-#define HOME_SWR 4
-#define HOME_SMITH 5
+#define HOME_CHART 4
 
 static void the_arithmetic(void) {
   char t[32];
@@ -140,25 +139,24 @@ static void the_arithmetic(void) {
 static void home(void) {
   ui_state_t ui;
   controls_init(&ui, &ops);
-  for (unsigned i = 0; i < HOME_SWR; i++) ev(&ui, UI_RIGHT);
-  CHECK(lit(&ui, "SWR chart"), "Home's fifth button: SWR chart");
+  for (unsigned i = 0; i < HOME_CHART; i++) ev(&ui, UI_RIGHT);
+  CHECK(lit(&ui, "Chart"), "Home's fifth button: Chart");
   ev(&ui, UI_RIGHT);
-  CHECK(lit(&ui, "Smith chart"), "the sixth: Smith chart");
-  ev(&ui, UI_RIGHT);
-  CHECK(lit(&ui, "Smith chart"), "the last: right stays there");
-  CHECK(shown(&ui, "Bands") && shown(&ui, "Cable check") && fits(&ui), "all six on the screen, nothing overlapping");
+  CHECK(lit(&ui, "Chart"), "the last: right stays there");
+  CHECK(!shown(&ui, "SWR chart") && !shown(&ui, "Smith chart"), "one Chart button (its switch for Smith)");
+  CHECK(shown(&ui, "Bands") && shown(&ui, "Cable check") && fits(&ui), "all five on the screen, nothing overlapping");
   controls_init(&ui, &no_sweeps);
-  CHECK(!shown(&ui, "SWR chart") && !shown(&ui, "Smith chart"), "no sweeps: no charts on Home");
+  CHECK(!shown(&ui, "Chart"), "no sweeps: no chart on Home");
   controls_init(&ui, &ops);
-  touch_text(&ui, "Smith chart");
-  CHECK(ui.screen == SCREEN_SWEEP_SETUP && ui.smith, "a touch on Smith chart: its setup");
+  touch_text(&ui, "Chart");
+  CHECK(ui.screen == SCREEN_SWEEP_SETUP && !ui.smith, "a touch on Chart: its setup, for the SWR graph");
 }
 
 static void setup_screen(void) {
-  ui_state_t ui = from_home(HOME_SWR);
-  CHECK(ui.screen == SCREEN_SWEEP_SETUP && !ui.smith, "SWR chart: the setup, for the SWR graph");
+  ui_state_t ui = from_home(HOME_CHART);
+  CHECK(ui.screen == SCREEN_SWEEP_SETUP && !ui.smith, "Chart: the setup, for the SWR graph");
   CHECK(sweeps_asked == 0, "nothing sweeps on the setup");
-  CHECK(shown(&ui, "SWR chart") && lit(&ui, "Start") && shown(&ui, "50 kHz") && shown(&ui, "900 MHz") &&
+  CHECK(shown(&ui, "Chart: any range") && lit(&ui, "Start") && shown(&ui, "50 kHz") && shown(&ui, "900 MHz") &&
         shown(&ui, "1 MHz"), "Start lit; 50 kHz to 900 MHz, 1 MHz steps");
   ev(&ui, UI_RIGHT);
   CHECK(shown(&ui, "1 MHz") && ui.sweep.start == 1000000, "tilt: Start 1 MHz");
@@ -183,20 +181,19 @@ static void setup_screen(void) {
   CHECK(ui.focus == SWEEP_STOP && ui.sweep.stop == 900000000, "a touch on Stop: lit and a step on (%u)", (unsigned)ui.sweep.stop);
   CHECK(fits(&ui), "the setup fits");
   touch_text(&ui, "Back");
-  CHECK(ui.screen == SCREEN_HOME && lit(&ui, "SWR chart"), "Back: Home, on SWR chart");
+  CHECK(ui.screen == SCREEN_HOME && lit(&ui, "Chart"), "Back: Home, on Chart");
 
-  ui = from_home(HOME_SMITH);
-  CHECK(ui.screen == SCREEN_SWEEP_SETUP && ui.smith && shown(&ui, "Smith chart"), "Smith chart: the setup, for the Smith chart");
+  ui = from_home(HOME_CHART);
   ev(&ui, UI_LEFT);
   ev(&ui, UI_LEFT);  // tilting left on Start: down
   CHECK(ui.sweep.start == SWEEP_MIN_HZ && shown(&ui, "600 Hz"), "Start down to the limit: 600 Hz");
   ui.focus = SWEEP_STEP + 2;  // Chart: left of it is Back
   touch_text(&ui, "Back");
-  CHECK(ui.screen == SCREEN_HOME && lit(&ui, "Smith chart"), "Back: Home, on Smith chart");
+  CHECK(ui.screen == SCREEN_HOME && lit(&ui, "Chart"), "Back: Home, on Chart");
 }
 
 static void setup_notes(void) {
-  ui_state_t ui = from_home(HOME_SWR);
+  ui_state_t ui = from_home(HOME_CHART);
   ui.sweep = (sweep_t){.start = 7000000, .stop = 7300000, .step = 1};
   uint32_t lo, hi;
   CHECK(!restricted_overlap(7000000, 7300000, &lo, &hi), "(7.0-7.3 MHz touches no restricted band)");
@@ -210,7 +207,7 @@ static void setup_notes(void) {
 }
 
 static void chart(void) {
-  ui_state_t ui = from_home(HOME_SWR);
+  ui_state_t ui = from_home(HOME_CHART);
   ui.sweep = (sweep_t){.start = 7000000, .stop = 7300000, .step = 1};
   ui.focus = SWEEP_STEP + 2;  // Chart
   ev(&ui, UI_PRESS);
@@ -250,7 +247,7 @@ static void chart(void) {
   CHECK(!controls_sweep_range(&ui, &a, &b), "the setup takes no sweeps");
   touch_text(&ui, "Back");
   ui.focus = 0;
-  for (unsigned i = 0; i < HOME_SMITH; i++) ev(&ui, UI_RIGHT);
+  for (unsigned i = 0; i < HOME_CHART; i++) ev(&ui, UI_RIGHT);
   ev(&ui, UI_PRESS);
   CHECK(ui.sweep.start == 7000000 && ui.sweep.stop == 7300000, "the range is remembered");
 

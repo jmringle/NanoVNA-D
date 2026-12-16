@@ -12,7 +12,7 @@
 typedef enum { ANTENNA_DIPOLE, ANTENNA_VERTICAL, ANTENNA_EFHW, ANTENNA_OTHER, ANTENNA_TYPES } antenna_t;
 #define ANTENNA_PRESETS 32  // room for every preset (tables.h's PRESET_COUNT; the chart test checks it)
 
-typedef enum { SCREEN_HOME, SCREEN_CHECK_MENU, SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_TUNE, SCREEN_CHART, SCREEN_CHECK,
+typedef enum { SCREEN_HOME, SCREEN_CHECK_MENU, SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_CHART, SCREEN_CHECK,
                SCREEN_TRANSFORMER_SETUP, SCREEN_TRANSFORMER, SCREEN_CABLE_SETUP, SCREEN_CABLE,
                SCREEN_SWEEP_SETUP, SCREEN_SWEEP, SCREEN_SETTINGS, SCREEN_DFU_ASK } screen_t;
 typedef enum { UI_LEFT, UI_RIGHT, UI_PRESS, UI_TOUCH } ui_event_kind_t;
@@ -43,7 +43,7 @@ typedef struct {
   bool (*slot)(unsigned slot, uint32_t *start, uint32_t *stop);
   // The slot the calibration in use came from, or -1 (made over USB and not saved: Cancel can't bring it back).
   int (*slot_in_use)(void);
-  // Tune Mode and Charts: sweep start..stop over and over; each finished sweep comes back through controls_sweep.
+  // Charts: sweep start..stop over and over; each finished sweep comes back through controls_sweep.
   void (*tune)(uint32_t start, uint32_t stop);
   // Stop sweeping until the next tune: leaving a test whose sweep goes outside the bands (the transformer's).
   void (*stop)(void);
@@ -116,7 +116,7 @@ typedef struct {
   cal_verdict_t verdict; // the last measurement's verdict, shown on the step screen
   bool measured;         // the wizard has measured something since it started (Cancel puts it back)
   bool saved;            // the done screen: saved, or not
-  tune_t tune;           // the last sweep, for Tune Mode and Charts
+  tune_t tune;           // the last sweep, for Charts
   uint8_t antenna[ANTENNA_PRESETS];  // Charts: each preset's antenna type, for the trim in inches
   bool smith;            // Charts: the Smith chart, not the SWR graph (Home's charts too)
   bool list_back;        // the preset list: its Back row highlighted, not the preset
@@ -131,7 +131,7 @@ typedef struct {
 void controls_init(ui_state_t *ui, const nanovna_ops_t *ops);
 void controls_event(ui_state_t *ui, ui_event_t event);
 void controls_draw(const ui_state_t *ui);
-// A sweep finished in Tune Mode or Charts: S11 (re, im) per point, calibrated (NULL or under 2 points: it didn't finish).
+// A sweep finished on a chart: S11 (re, im) per point, calibrated (NULL or under 2 points: it didn't finish).
 void controls_sweep(ui_state_t *ui, const float (*gamma)[2], unsigned count);
 // The same sweep's S21 (re, im) per point, PORT 1 to PORT 2, calibrated: for the choke and loss tests.
 void controls_sweep_s21(ui_state_t *ui, const float (*s21)[2], unsigned count);
