@@ -279,6 +279,9 @@ static void one_chart_button_on_the_band(void) {
   ui_state_t ui = detail_of("40m");
   CHECK(shown(&ui, "Chart") != NULL, "a Chart button on the band");
   CHECK(!shown(&ui, "SWR chart") && !shown(&ui, "Smith chart") && !shown(&ui, "Tune"), "no Tune, no separate charts");
+  const sim_text_t *cal = shown(&ui, "Calibrate"), *back = cal ? shown(&ui, "Back") : NULL;
+  CHECK(cal && back && back->y - cal->y == 40, "Calibrate just above Back and Chart, no gap (user 2026-12-16): %d px",
+        cal && back ? back->y - cal->y : -1);
   char why[160];
   CHECK(sim_check(why, sizeof why), "nothing overlaps: %s", why);
   controls_event(&ui, jog(UI_RIGHT));  // Back, Chart
