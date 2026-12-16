@@ -486,7 +486,13 @@ int main(int argc, char **argv) {
     static const nanovna_ops_t settings_ops = {.tune = sim_tune, .touch_cal = sim_touch_cal, .dfu = sim_dfu};
     ui_state_t ui;
     controls_init(&ui, &settings_ops);
-    for (int i = 0; i < 6; i++) controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
+    for (int i = 0; i < 6; i++) {  // the unit's Home, each button lit: the hardware check finds Home with these
+      char name[32];
+      snprintf(name, sizeof name, "home-full-%d", i);
+      shot(&ui, argv[1], name);
+      controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
+      screens++;
+    }
     shot(&ui, argv[1], "settings-home");
     controls_event(&ui, (ui_event_t){.kind = UI_PRESS});
     shot(&ui, argv[1], "settings");
