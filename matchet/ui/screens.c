@@ -14,6 +14,9 @@
 #include "cable.h"
 #include "sweep.h"
 
+// Text on the selection is black whatever its usual color: neon green under white, or under green, can't be read.
+static color_t ink(bool selected, color_t usual) { return selected ? COLOR_ON_SELECTED : usual; }
+
 #define ROW_H 24  // the 21 px line plus room for the highlight
 #define TITLE_H 28
 #define LINE_H 22
@@ -95,7 +98,7 @@ void draw_preset_list(const preset_list_t *list) {
     if (!part_changed(1 + shown, sig_num(sig_text(SIG_START, name), r == lit))) continue;
     const int y = TITLE_H + (int)shown * ROW_H;
     gfx_fill(0, y, SCREEN_W, ROW_H, r == lit ? COLOR_SELECTED : COLOR_BLACK);
-    gfx_text(8, y + (ROW_H - font_body.height) / 2, name, &font_body, r ? COLOR_WHITE : COLOR_BAND);
+    gfx_text(8, y + (ROW_H - font_body.height) / 2, name, &font_body, ink(r == lit, r ? COLOR_WHITE : COLOR_BAND));
   }
 }
 
@@ -119,7 +122,7 @@ void draw_menu(const char *heading, const char *const *labels, unsigned count, u
     const int y = MENU_TOP + (int)i * menu_step(count);
     gfx_fill(8, y, SCREEN_W - 16, menu_h(count), i == focus ? COLOR_SELECTED : COLOR_BUTTON);
     gfx_text((SCREEN_W - gfx_text_width(labels[i], &font_body)) / 2, y + (menu_h(count) - font_body.height) / 2,
-             labels[i], &font_body, COLOR_WHITE);
+             labels[i], &font_body, ink(i == focus, COLOR_WHITE));
   }
 }
 
@@ -160,7 +163,7 @@ static void put_tenths(char **p, char *end, uint32_t tenths, int places);
 void draw_battery(int16_t mv) {
   const int y = 4, h = 13, icon_w = 22;
   if (!part_changed(PARTS - 1, battery_sig(mv))) return;
-  if (keep) gfx_fill(SCREEN_W / 2, 0, SCREEN_W / 2, TITLE_H, COLOR_BLACK);
+  if (keep) gfx_fill(BATTERY_LEFT, 0, SCREEN_W - BATTERY_LEFT, TITLE_H, COLOR_BLACK);
   const int tenths = battery_tenths(mv);
   if (tenths < 0) return;  // can't be measured on this unit: nothing, no guess
   char text[12], *p = text, *end = text + sizeof text;
@@ -274,7 +277,7 @@ static void button(int which, const char *label, bool focused) {
   int x = buttons[which].x, y = buttons[which].y, w = buttons[which].w;
   gfx_fill(x, y, w, BUTTON_H, focused ? COLOR_SELECTED : COLOR_BUTTON);
   gfx_text(x + (w - gfx_text_width(label, &font_body)) / 2, y + (BUTTON_H - font_body.height) / 2,
-           label, &font_body, COLOR_WHITE);
+           label, &font_body, ink(focused, COLOR_WHITE));
 }
 
 // A button as a part (screens_keep): drawn only when its label or focus changed.
@@ -336,7 +339,7 @@ void draw_cal_range(unsigned preset, unsigned focus, const cal_slot_t *slot) {
     if (!part_changed(1 + i, sig_num(sig_text(SIG_START, label), i == focus))) continue;
     int y = TITLE_H + (int)i * ROW_H;
     gfx_fill(0, y, SCREEN_W, ROW_H, i == focus ? COLOR_SELECTED : COLOR_BLACK);
-    gfx_text(8, y + (ROW_H - font_body.height) / 2, label, &font_body, COLOR_WHITE);
+    gfx_text(8, y + (ROW_H - font_body.height) / 2, label, &font_body, ink(i == focus, COLOR_WHITE));
   }
   int y = TITLE_H + (CAL_RANGE_COUNT + 1) * ROW_H + 8;
   uint32_t sig = sig_num(sig_num(SIG_START, preset), focus);
@@ -566,7 +569,7 @@ static void chart_dot(int x, int y) { gfx_fill(x, y, 1, 1, erasing ? chart_behin
 
 // The zones, the grid and its labels, and the band's edges. Drawing them again leaves them as they were.
 static void chart_grid(const chart_view_t *v, bool zones) {
-  const color_t grid = COLOR_BUTTON, band = COLOR_BAND;
+  const color_t grid = COLOR_GRID, band = COLOR_BAND;
   if (v->smith) {
     gfx_circle(SMITH_X, SMITH_Y, SMITH_R, grid);
     gfx_line(SMITH_X - SMITH_R, SMITH_Y, SMITH_X + SMITH_R, SMITH_Y, grid);  // resistance only
@@ -955,16 +958,17 @@ static void check_row(const check_view_t *v, unsigned i) {
   gfx_fill(0, y, SCREEN_W, CHECK_ROW_H, r->focused ? COLOR_SELECTED : COLOR_BLACK);
   unsigned at[CHECK_BANDS_MAX];
   check_set(v->set, at);
-  gfx_text(8, ty, presets[at[i]].name, &font_body, COLOR_WHITE);
-  if (r->state == CHECK_ROW_WAITING) { gfx_text(72, ty, "...", &font_body, COLOR_WHITE); return; }
-  if (r->state == CHECK_ROW_SWEEPING) { gfx_text(72, ty, "Sweeping", &font_body, COLOR_WHITE); return; }
-  if (r->hundredths == 0) { gfx_text(72, ty, "No reading", &font_body, COLOR_NOTICE); return; }
+  const bool f = r->focused;
+  gfx_text(8, ty, presets[at[i]].name, &font_body, ink(f, COLOR_WHITE));
+  if (r->state == CHECK_ROW_WAITING) { gfx_text(72, ty, "...", &font_body, ink(f, COLOR_WHITE)); return; }
+  if (r->state == CHECK_ROW_SWEEPING) { gfx_text(72, ty, "Sweeping", &font_body, ink(f, COLOR_WHITE)); return; }
+  if (r->hundredths == 0) { gfx_text(72, ty, "No reading", &font_body, ink(f, COLOR_NOTICE)); return; }
   char value[8];
   const float swr = r->hundredths == 65535 ? TUNE_OFF_SCALE : (float)r->hundredths / 100.0f;
   format_swr(value, sizeof value, swr);
-  gfx_text(72, ty, value, &font_body, swr < 1.5f ? COLOR_GOOD : swr <= 3.0f ? COLOR_OK : COLOR_POOR);
-  if (r->dip == CHECK_DIP_BELOW) gfx_text(128, ty, "low: shorten", &font_body, COLOR_NOTICE);  // as Tune says it
-  if (r->dip == CHECK_DIP_ABOVE) gfx_text(128, ty, "high: lengthen", &font_body, COLOR_NOTICE);
+  gfx_text(72, ty, value, &font_body, ink(f, swr < 1.5f ? COLOR_GOOD : swr <= 3.0f ? COLOR_OK : COLOR_POOR));
+  if (r->dip == CHECK_DIP_BELOW) gfx_text(128, ty, "low: shorten", &font_body, ink(f, COLOR_NOTICE));  // as Tune says it
+  if (r->dip == CHECK_DIP_ABOVE) gfx_text(128, ty, "high: lengthen", &font_body, ink(f, COLOR_NOTICE));
 }
 
 static void check_buttons(const check_view_t *v) {
@@ -1010,8 +1014,8 @@ int check_touch_at(unsigned count, int x, int y) {
 static void setup_row(int row, const char *label, const char *value, bool focused) {
   const int y = SETUP_ROW_Y + row * SETUP_ROW_H, ty = y + (SETUP_ROW_H - font_body.height) / 2;
   gfx_fill(0, y, SCREEN_W, SETUP_ROW_H, focused ? COLOR_SELECTED : COLOR_BLACK);
-  gfx_text(8, ty, label, &font_body, COLOR_WHITE);
-  gfx_text(92, ty, value, &font_body, COLOR_WHITE);
+  gfx_text(8, ty, label, &font_body, ink(focused, COLOR_WHITE));
+  gfx_text(92, ty, value, &font_body, ink(focused, COLOR_WHITE));
 }
 
 #define SETUP_SAY 9  // lines of notes at most
@@ -1468,7 +1472,7 @@ static bool listed(const echo_view_t *v, unsigned column) {
 static void echo_column(const echo_view_t *v, unsigned col) {
   const int x = ECHO_X + (int)col;
   gfx_fill(x, ECHO_TOP, 1, ECHO_PLOT_H + 1, COLOR_BLACK);
-  for (int db = 20; db < 60; db += 20) gfx_fill(x, ECHO_TOP + db * ECHO_PLOT_H / 60, 1, 1, COLOR_BUTTON);  // -20, -40
+  for (int db = 20; db < 60; db += 20) gfx_fill(x, ECHO_TOP + db * ECHO_PLOT_H / 60, 1, 1, COLOR_GRID);  // -20, -40
   if (v->plot[col] < ECHO_PLOT_H)
     gfx_fill(x, ECHO_TOP + v->plot[col], 1, ECHO_PLOT_H + 1 - v->plot[col], listed(v, col) ? COLOR_NOTICE : COLOR_BAND);
 }

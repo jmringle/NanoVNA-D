@@ -147,6 +147,16 @@ int cable_button_at(int x, int y);  // CABLE_FOCUS_BACK or _SWITCH, or -1
 // and the check's menus and the setups take it; other screens always draw whole.
 void screens_keep(bool keep);
 
+// Matchet's version on Home's title line (user 2026-12-17). The release build passes it, a beta shortened
+// (make MATCHET_VERSION=0.1.2, or 0.2.0b3 for 0.2.0-beta.3); any other build says dev.
+#ifndef MATCHET_VERSION
+#define MATCHET_VERSION "dev"
+#endif
+#define MATCHET_VERSION_MAX 10  // 88.88.88b8, the widest: it still ends left of the battery (test_sim.c)
+_Static_assert(sizeof MATCHET_VERSION - 1 <= MATCHET_VERSION_MAX, "MATCHET_VERSION is too long for Home's title line");
+// The battery draws, and clears, only from here right: the title line's left part is the title's.
+#define BATTERY_LEFT 158
+
 // Home's battery (NanoVNA-D's plot.c levels): tenths of a volt as shown, -1 for no reading; and whether two
 // readings look the same on the screen (the firmware redraws only when they don't).
 int battery_tenths(int16_t mv);

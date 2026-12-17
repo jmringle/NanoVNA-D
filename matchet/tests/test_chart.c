@@ -654,7 +654,7 @@ static void the_scale_has_lines_between_its_labels(void) {
     for (int j = 0; j < 4; j++) {
       const int y = chart_swr_y(c[i].lines[j], c[i].top);
       unsigned lit = 0;  // the line across the graph (the trace crosses at one place at most)
-      for (int x = CHART_LEFT + 1; x < CHART_RIGHT; x++) lit += sim_pixel(x, y) == COLOR_BUTTON;
+      for (int x = CHART_LEFT + 1; x < CHART_RIGHT; x++) lit += sim_pixel(x, y) == COLOR_GRID;
       CHECK(ui.tune.top == c[i].top && lit > (unsigned)(CHART_RIGHT - CHART_LEFT) * 3 / 4,
             "scale %u: a line at %g (%u px)", c[i].top, (double)c[i].lines[j], lit);
     }

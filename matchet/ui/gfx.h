@@ -12,9 +12,13 @@ typedef uint16_t color_t;  // RGB565, red in the top bits (firmware/lcd_map.h sw
 #define COLOR_RGB565(r, g, b) ((color_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
 #define COLOR_BLACK    COLOR_RGB565(0, 0, 0)
 #define COLOR_WHITE    COLOR_RGB565(255, 255, 255)
-#define COLOR_SELECTED COLOR_RGB565(0, 90, 200)
+// A command line's look (user 2026-12-17): the selection neon green with black text on it (white on neon green
+// is unreadable), the other buttons dark green with white text.
+#define COLOR_SELECTED    COLOR_RGB565(57, 255, 20)
+#define COLOR_ON_SELECTED COLOR_BLACK
 #define COLOR_NOTICE   COLOR_RGB565(255, 200, 0)
-#define COLOR_BUTTON   COLOR_RGB565(60, 60, 60)
+#define COLOR_BUTTON   COLOR_RGB565(0, 72, 0)
+#define COLOR_GRID     COLOR_RGB565(60, 60, 60)  // the charts' grid (it was the buttons' grey)
 // Behind the SWR graph: dim, so the white trace and the grid stay clear on them.
 #define COLOR_ZONE_GOOD COLOR_RGB565(0, 56, 0)    // under 1.5
 #define COLOR_ZONE_OK   COLOR_RGB565(56, 48, 0)   // 1.5 to 3
@@ -23,7 +27,7 @@ typedef uint16_t color_t;  // RGB565, red in the top bits (firmware/lcd_map.h sw
 #define COLOR_GOOD COLOR_RGB565(60, 220, 60)
 #define COLOR_OK   COLOR_RGB565(255, 200, 0)
 #define COLOR_POOR COLOR_RGB565(255, 80, 60)
-#define COLOR_BAND COLOR_RGB565(100, 160, 255)    // the band's edges on the charts
+#define COLOR_BAND COLOR_RGB565(34, 211, 238)     // the band's edges on the charts: cyan, as the app (user 2026-12-17)
 // Matchet's icon (Radio repo, matchet/packaging/icon.svg): its trace and the match.
 #define COLOR_ICON_TRACE COLOR_RGB565(247, 197, 49)
 #define COLOR_MATCH COLOR_RGB565(255, 106, 43)

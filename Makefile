@@ -269,6 +269,17 @@ ifeq ($(MATCHET_UI),1)
   ifeq ($(MATCHET_SD),1)
     UDEFS += -DMATCHET_SD
   endif
+  # Matchet's version for Home's title (the Radio repo's release passes it: MATCHET_VERSION=0.1.2, a beta as
+  # 0.2.0b3). Digits, dots and b only, checked without a shell, so nothing else reaches the compiler's command
+  # line (screens.h limits the length); none: "dev".
+  ifneq ($(MATCHET_VERSION),)
+    matchet_version_rest := $(MATCHET_VERSION)
+    $(foreach c,0 1 2 3 4 5 6 7 8 9 . b,$(eval matchet_version_rest := $$(subst $(c),,$$(matchet_version_rest))))
+    ifneq ($(strip $(matchet_version_rest))$(words $(MATCHET_VERSION)),1)
+      $(error MATCHET_VERSION must be like 0.1.2 or 0.2.0b3: digits, dots and b only)
+    endif
+    UDEFS += -DMATCHET_VERSION=\"$(MATCHET_VERSION)\"
+  endif
 endif
 #Enable if install external 32.768kHz clock quartz on PC14 and PC15 pins on STM32 CPU and no VNA_AUTO_SELECT_RTC_SOURCE
 #UDEFS+= -DVNA_USE_LSE

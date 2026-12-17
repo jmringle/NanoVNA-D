@@ -85,7 +85,8 @@ static bool lit(const ui_state_t *ui, const char *label) {  // drawn on the high
 static void home_is_a_column_of_buttons(void) {
   ui_state_t ui;
   controls_init(&ui, &sweeps);
-  CHECK(ui.screen == SCREEN_HOME && on_screen(&ui, "Matchet"), "power on: Home");
+  CHECK(ui.screen == SCREEN_HOME && on_screen(&ui, "Matchet " MATCHET_VERSION), "power on: Home, with the version");
+  CHECK(strcmp(MATCHET_VERSION, "dev") == 0, "a build that isn't a release says dev");
   const sim_text_t *b = (sim_clear(), controls_draw(&ui), drawn("Bands"));
   const sim_text_t *c = drawn("Check all bands"), *t = drawn("Test balun");
   CHECK(b && c && t && b->y < c->y && c->y < t->y, "Bands, Check all bands, Test transformer, top to bottom");

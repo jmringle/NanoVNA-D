@@ -11,6 +11,8 @@
 #include "../ui/screens.h"
 #include "../tables.h"
 
+#define TITLE_ROWS 28  // screens.c TITLE_H
+
 static int failures = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); \
                                              printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -55,6 +57,57 @@ static void glyphs_keep_their_widths(void) {
   CHECK(gfx_text_width(" ", &font_body) == 4, "a space is 4 wide, got %d", gfx_text_width(" ", &font_body));
   CHECK(gfx_text_width("0", &font_body) == 10, "0 is 10 wide, got %d", gfx_text_width("0", &font_body));
   CHECK(font_body.height == 21, "a line is 21 px, got %d", font_body.height);
+}
+
+// User 2026-12-17: a command line's look. The selection is neon green with black text on it (inverse video:
+// white on neon green is unreadable); the other buttons are dark green with white text.
+static unsigned pixels_in(const sim_text_t *t, color_t c) {
+  unsigned n = 0;
+  for (int y = t->y; y < t->y + t->h; y++) for (int x = t->x; x < t->x + t->w; x++) n += sim_pixel(x, y) == c;
+  return n;
+}
+
+static void the_selection_is_neon_green_with_black_text(void) {
+  CHECK(COLOR_SELECTED == COLOR_RGB565(57, 255, 20), "the selection is neon green (#39ff14)");
+  CHECK(COLOR_BUTTON == COLOR_RGB565(0, 72, 0), "a button is dark green");
+  CHECK(COLOR_BAND == COLOR_RGB565(34, 211, 238), "the charts' band edges and labels are cyan, as in the app (no blue)");
+  static const char *const labels[] = {"Tune", "Check bands", "Calibrate"};
+  sim_clear();
+  draw_menu("Matchet", labels, 3, 1);
+  const sim_text_t *on = find_text("Check bands"), *off = find_text("Tune");
+  CHECK(on && sim_pixel(10, on->y) == COLOR_SELECTED, "the focused button is neon green");
+  CHECK(on && pixels_in(on, COLOR_BLACK) > 0 && pixels_in(on, COLOR_WHITE) == 0, "its label is black");
+  CHECK(off && sim_pixel(10, off->y) == COLOR_BUTTON, "the others are dark green");
+  CHECK(off && pixels_in(off, COLOR_WHITE) > 0, "with white labels");
+
+  preset_list_t list = {.selected = 3};
+  sim_clear();
+  draw_preset_list(&list);
+  const sim_text_t *row = find_text("40m");
+  CHECK(row && pixels_in(row, COLOR_BLACK) > 0 && pixels_in(row, COLOR_WHITE) == 0, "a selected list row: black text");
+  row = find_text("Back");  // drawn blue when not selected
+  CHECK(row && pixels_in(row, COLOR_BAND) > 0, "Back keeps its color off the selection");
+}
+
+// User 2026-12-17: Matchet's version at the top of Home. The widest the build allows (screens.h: X.Y.Z with
+// up to two digits each, and bN for a beta) ends left of the battery, and a battery change doesn't erase it.
+static void the_widest_version_stays_whole_beside_the_battery(void) {
+  static const char *const labels[] = {"Bands"};
+  const char *title = "Matchet 88.88.88b8";  // 8 is as wide as any digit
+  CHECK(sizeof "88.88.88b8" - 1 == MATCHET_VERSION_MAX, "the widest form is the longest allowed");
+  CHECK(4 + gfx_text_width(title, &font_body) <= BATTERY_LEFT - 4, "\"%s\" is %d wide", title, gfx_text_width(title, &font_body));
+  static color_t whole[TITLE_ROWS][SCREEN_W];
+  sim_clear();
+  draw_menu(title, labels, 1, 0); draw_battery(3600);
+  screens_keep(true);
+  draw_menu(title, labels, 1, 0); draw_battery(4150);  // 100%: the widest battery
+  screens_keep(false);
+  for (int y = 0; y < TITLE_ROWS; y++) for (int x = 0; x < SCREEN_W; x++) whole[y][x] = sim_pixel(x, y);
+  sim_clear();
+  draw_menu(title, labels, 1, 0); draw_battery(4150);
+  int bad = 0;
+  for (int y = 0; y < TITLE_ROWS; y++) for (int x = 0; x < SCREEN_W; x++) bad += whole[y][x] != sim_pixel(x, y);
+  CHECK(!bad, "a battery change redrew the title line differently: %d pixels", bad);
 }
 
 static void the_preset_list_shows_the_selection_and_scrolls_to_it(void) {
@@ -153,6 +206,8 @@ int main(void) {
   the_checker_catches_overlap_and_text_off_the_screen();
   text_is_drawn_in_its_color();
   glyphs_keep_their_widths();
+  the_selection_is_neon_green_with_black_text();
+  the_widest_version_stays_whole_beside_the_battery();
   the_preset_list_shows_the_selection_and_scrolls_to_it();
   the_preset_list_shows_which_way_there_is_more();
   a_message_fits_however_long_it_is();

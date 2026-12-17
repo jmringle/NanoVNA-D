@@ -559,7 +559,7 @@ void controls_draw(const ui_state_t *ui) {
     case SCREEN_HOME:          { const char *labels[7];
                                  for (unsigned i = 0; i < home_tools(ui); i++) labels[i] = home_labels[i];
                                  labels[home_settings(ui)] = "Settings";
-                                 draw_menu("Matchet", labels, home_count(ui), ui->focus); draw_battery(ui->battery_mv); } break;
+                                 draw_menu("Matchet " MATCHET_VERSION, labels, home_count(ui), ui->focus); draw_battery(ui->battery_mv); } break;
     case SCREEN_SETTINGS:      { unsigned ids[3]; const char *labels[3];
                                  draw_menu("Settings", labels, settings_buttons(ui, ids, labels), ui->focus); } break;
     case SCREEN_DFU_ASK:       draw_dfu_ask(ui->focus); break;
