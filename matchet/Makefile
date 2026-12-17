@@ -7,6 +7,18 @@ OUT ?= build
 LDLIBS = -lm  # the cable check's atan2f and log10f: Linux keeps them in libm, macOS in libc
 UI = ui/text.c ui/gfx.c ui/font_body.c ui/screens.c ui/controls.c ui/cal_ranges.c ui/cal_check.c ui/tune.c ui/check.c ui/transformer.c ui/port2.c ui/cable.c ui/sweep.c ui/jog.c ui/font_big.c tables.c restricted.c
 
+# The simulator can draw Home's title as a unit flashed with a release does (make sim MATCHET_VERSION=0.1.2),
+# for the Radio repo's tests/test_hardware_screens.py. Digits, dots and b only, as the firmware's Makefile.
+# The tests always build without it ("dev").
+ifneq ($(MATCHET_VERSION),)
+  version_rest := $(MATCHET_VERSION)
+  $(foreach c,0 1 2 3 4 5 6 7 8 9 . b,$(eval version_rest := $$(subst $(c),,$$(version_rest))))
+  ifneq ($(strip $(version_rest))$(words $(MATCHET_VERSION)),1)
+    $(error MATCHET_VERSION must be like 0.1.2 or 0.2.0b3: digits, dots and b only)
+  endif
+  SIM_VERSION = -DMATCHET_VERSION=\"$(MATCHET_VERSION)\"
+endif
+
 .PHONY: test sim-test tables-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test port2-test cable-test sweep-test jog-test redraw-test fast-math-test sim
 test: tables-test sim-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test port2-test cable-test sweep-test jog-test redraw-test fast-math-test
 
@@ -65,4 +77,4 @@ lcd-map-test:
 
 # Every screen and path, as screenshots in $(OUT)/screens; fails on overlapping or off-screen text.
 sim:
-	mkdir -p $(OUT)/screens && $(CC) $(CFLAGS) -o $(OUT)/sim sim/main.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/sim $(OUT)/screens
+	mkdir -p $(OUT)/screens && $(CC) $(CFLAGS) $(SIM_VERSION) -o $(OUT)/sim sim/main.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/sim $(OUT)/screens

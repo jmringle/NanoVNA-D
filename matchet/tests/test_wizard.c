@@ -51,7 +51,9 @@ static void fake_cancel(void) { call("cancel"); }
 
 // What the slots hold: slot 0 1.8-30 MHz, the rest empty; the calibration in use came from slot 0.
 static int in_use = 0;
+static uint32_t band_start, band_stop;  // the one-band slot (4): empty while band_stop is 0
 static bool fake_slot(unsigned slot, uint32_t *start, uint32_t *stop) {
+  if (slot == CAL_RANGE_ONE_BAND && band_stop) { *start = band_start; *stop = band_stop; return true; }
   if (slot != 0) return false;
   *start = 1800000;
   *stop = 30000000;
@@ -88,8 +90,9 @@ static unsigned preset_index(const char *name) {
   return 0;
 }
 
-// The preset's detail screen, Calibrate focused (jog right) and pressed: the range list.
-static ui_state_t at_ranges(const char *preset) {
+// The preset's detail screen, Calibrate focused (jog right) and pressed: straight to step 1 of the band's
+// own calibration (user 2026-12-17: it knows the band chosen).
+static ui_state_t at_step(const char *preset) {
   reset_fake();
   ui_state_t ui;
   controls_init(&ui, &ops);
@@ -99,6 +102,26 @@ static ui_state_t at_ranges(const char *preset) {
   controls_event(&ui, jog(UI_RIGHT));   // Back -> Calibrate
   controls_event(&ui, jog(UI_PRESS));
   return ui;
+}
+
+// Settings, then Calibrate a range: the wide ranges' list. `preset`: the band last chosen (it changes nothing).
+static ui_state_t at_ranges(const char *preset) {
+  reset_fake();
+  ui_state_t ui;
+  controls_init(&ui, &ops);
+  ui.selected = preset_index(preset);
+  for (int i = 0; i < 8; i++) controls_event(&ui, jog(UI_RIGHT));  // Home: down to Settings, the last
+  controls_event(&ui, jog(UI_PRESS));
+  controls_event(&ui, jog(UI_PRESS));  // Settings: Calibrate a range, the first
+  return ui;
+}
+
+static bool shown_containing(const ui_state_t *ui, const char *part) {
+  sim_clear();
+  controls_draw(ui);
+  for (unsigned i = 0; i < sim_text_count(); i++)
+    if (strstr(sim_texts()[i].text, part)) return true;
+  return false;
 }
 
 static void ranges_hold_the_presets_listed_with_them(void) {
@@ -111,7 +134,8 @@ static void ranges_hold_the_presets_listed_with_them(void) {
     {"ADS-B", NULL}, {"23cm", NULL},  // NULL: their own sweep, the one-band slot
   };
   for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-    unsigned p = preset_index(cases[i].preset), r = cal_range_for_preset(p);
+    unsigned p = preset_index(cases[i].preset), r = 0;
+    while (r < CAL_RANGE_ONE_BAND && !(cal_range(r, p).start <= presets[p].start && presets[p].stop <= cal_range(r, p).stop)) r++;
     cal_range_t range = cal_range(r, p);
     if (cases[i].range) {
       CHECK(strcmp(range.name, cases[i].range) == 0, "%s: %s, want %s", cases[i].preset, range.name, cases[i].range);
@@ -126,27 +150,66 @@ static void ranges_hold_the_presets_listed_with_them(void) {
   CHECK(lora.start == 874000000 && lora.stop == 956000000, "LoRa/33cm is 874-956 MHz");
 }
 
-static void calibrate_opens_on_the_range_for_the_preset(void) {
-  ui_state_t ui = at_ranges("2m");
-  CHECK(ui.screen == SCREEN_CAL_RANGE, "Calibrate on 2m opens the range list");
-  CHECK(strcmp(cal_range(ui.focus, ui.selected).name, "VHF") == 0, "on VHF");
+static void calibrate_on_a_band_goes_straight_to_its_own_sweep(void) {
+  ui_state_t ui = at_step("40m");
+  CHECK(ui.screen == SCREEN_CAL_STEP && ui.range == CAL_RANGE_ONE_BAND && ui.standard == STANDARD_OPEN,
+        "Calibrate on 40m: step 1 of 40m's own calibration, no list");
+  CHECK(on_screen(&ui, "40m only") && on_screen(&ui, "Step 1 of 4"), "named for the band");
+  CHECK(fake.count == 0, "nothing measured yet");
+  for (int i = 0; i < 3; i++) controls_event(&ui, jog(UI_PRESS));  // OPEN, SHORT, LOAD
+  controls_event(&ui, jog(UI_RIGHT));  // THRU: Skip
+  controls_event(&ui, jog(UI_PRESS));
+  char want[48];
+  unsigned p = preset_index("40m");
+  snprintf(want, sizeof want, "save 4 %u-%u", (unsigned)presets[p].start, (unsigned)presets[p].stop);
+  CHECK(fake.count == 4 && strcmp(fake.calls[3], want) == 0, "%s, want %s", fake.calls[3], want);
+  CHECK(on_screen(&ui, "Saved: 40m only"), "saved for the band");
+  controls_event(&ui, jog(UI_PRESS));  // OK
+  CHECK(ui.screen == SCREEN_PRESET_DETAIL && strcmp(presets[ui.selected].name, "40m") == 0, "back on 40m");
+  ui = at_step("40m");
+  controls_event(&ui, jog(UI_RIGHT));  // Measure -> Cancel
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_PRESET_DETAIL && fake.count == 0, "Cancel at step 1: back on 40m");
+}
+
+// The one-band slot holds one band: step 1 says which calibration it replaces.
+static void step_1_says_which_band_it_replaces(void) {
+  char why[160];
+  band_start = 14000000, band_stop = 14350000;  // 20m's
+  ui_state_t ui = at_step("40m");
+  CHECK(shown_containing(&ui, "Replaces") && shown_containing(&ui, "14-14.35 MHz"), "20m's is replaced: said");
+  CHECK(sim_check(why, sizeof why), "fits (%s)", why);
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(!shown_containing(&ui, "Replaces"), "said on step 1 only");
+  unsigned p = preset_index("40m");
+  band_start = presets[p].start, band_stop = presets[p].stop;  // 40m's own: nothing else lost
+  ui = at_step("40m");
+  CHECK(!shown_containing(&ui, "Replaces"), "the same band again: nothing to say");
+  band_stop = 0;
+  ui = at_step("40m");
+  CHECK(!shown_containing(&ui, "Replaces"), "an empty slot: nothing to say");
+}
+
+// The wide ranges moved to Settings: HF, VHF, UHF, LoRa/33cm and Cancel; no band's own.
+static void settings_calibrates_the_wide_ranges(void) {
+  ui_state_t ui = at_ranges("40m");
+  CHECK(ui.screen == SCREEN_CAL_RANGE && ui.focus == 0, "Settings, Calibrate a range: the list, on HF");
+  CHECK(on_screen(&ui, "HF") && on_screen(&ui, "VHF") && on_screen(&ui, "UHF") && on_screen(&ui, "LoRa/33cm") &&
+        on_screen(&ui, "Cancel"), "the wide ranges and Cancel");
+  CHECK(!shown_containing(&ui, "only"), "no band's own sweep here");
+  char why[160];
+  CHECK(sim_check(why, sizeof why), "fits (%s)", why);
+  controls_event(&ui, jog(UI_RIGHT));
   CHECK(on_screen(&ui, "78-232 MHz"), "the focused range's frequencies are shown");
-  ui = at_ranges("ADS-B");
-  CHECK(ui.focus == CAL_RANGE_ONE_BAND, "ADS-B opens on its own sweep");
-  CHECK(on_screen(&ui, "ADS-B only"), "named for the preset");
-  controls_event(&ui, jog(UI_LEFT));
-  CHECK(strcmp(cal_range(ui.focus, ui.selected).name, "LoRa/33cm") == 0, "another range can be picked");
+  for (int i = 0; i < 8; i++) controls_event(&ui, jog(UI_RIGHT));
+  CHECK(ui.focus == CAL_RANGE_ONE_BAND && on_screen(&ui, "Cancel"), "Cancel right after the wide ranges");
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_SETTINGS && fake.count == 0, "Cancel: back in Settings, nothing called");
 }
 
 static void a_range_over_a_restricted_band_shows_the_notice(void) {
   ui_state_t ui = at_ranges("2m");  // VHF 78-232 MHz takes in 108-121.94 MHz and others
   CHECK(on_screen(&ui, "Restricted band"), "VHF: the notice");
-  ui = at_ranges("40m");
-  controls_event(&ui, jog(UI_RIGHT));
-  controls_event(&ui, jog(UI_RIGHT));
-  controls_event(&ui, jog(UI_RIGHT));
-  controls_event(&ui, jog(UI_RIGHT));  // HF -> 40m only (6.7855-7.5145 MHz: clear)
-  CHECK(ui.focus == CAL_RANGE_ONE_BAND && !on_screen(&ui, "Restricted band"), "40m only: no notice");
   CHECK(fake.count == 0, "showing a range measures nothing");
 }
 
@@ -173,12 +236,12 @@ static void the_steps_go_open_short_load_then_save(void) {
   CHECK(strcmp(fake.calls[2], "measure load 1700000-56000000") == 0, "%s", fake.calls[2]);
   CHECK(strcmp(fake.calls[3], "save 0 1700000-56000000") == 0, "HF in slot 0: %s", fake.calls[3]);
   controls_event(&ui, jog(UI_PRESS));  // OK
-  CHECK(ui.screen == SCREEN_PRESET_DETAIL && strcmp(presets[ui.selected].name, "40m") == 0, "back on 40m");
+  CHECK(ui.screen == SCREEN_SETTINGS, "back in Settings");
 }
 
 static void the_one_band_slot_saves_the_presets_own_sweep(void) {
-  ui_state_t ui = at_ranges("ADS-B");
-  for (int i = 0; i < 4; i++) controls_event(&ui, jog(UI_PRESS));
+  ui_state_t ui = at_step("ADS-B");
+  for (int i = 0; i < 3; i++) controls_event(&ui, jog(UI_PRESS));
   controls_event(&ui, jog(UI_RIGHT));  // THRU: Skip
   controls_event(&ui, jog(UI_PRESS));
   char want[48];
@@ -252,7 +315,7 @@ static void cancel_puts_the_previous_calibration_back(void) {
   for (unsigned i = 0; i < CAL_RANGE_COUNT; i++) controls_event(&ui, jog(UI_RIGHT));  // past the ranges: Cancel
   CHECK(on_screen(&ui, "Cancel"), "Cancel is a row");
   controls_event(&ui, jog(UI_PRESS));
-  CHECK(ui.screen == SCREEN_PRESET_DETAIL && fake.count == 0, "back on the preset, nothing called");
+  CHECK(ui.screen == SCREEN_SETTINGS && fake.count == 0, "back in Settings, nothing called");
   // At each step: the calibration in use before is put back, nothing saved.
   for (int step = 0; step < 3; step++) {
     ui = at_ranges("40m");
@@ -260,7 +323,7 @@ static void cancel_puts_the_previous_calibration_back(void) {
     for (int i = 0; i < step; i++) controls_event(&ui, jog(UI_PRESS));
     controls_event(&ui, jog(UI_RIGHT));  // Measure -> Cancel
     controls_event(&ui, jog(UI_PRESS));
-    CHECK(ui.screen == SCREEN_PRESET_DETAIL, "step %d: cancelled", step);
+    CHECK(ui.screen == SCREEN_SETTINGS, "step %d: cancelled", step);
     CHECK(fake.count == (unsigned)step + (step > 0), "step %d: %u calls", step, fake.count);
     CHECK(step == 0 || strcmp(fake.calls[fake.count - 1], "cancel") == 0, "step %d: put back", step);
     for (unsigned i = 0; i < fake.count; i++) CHECK(strncmp(fake.calls[i], "save", 4) != 0, "never saved");
@@ -290,9 +353,7 @@ static void touch_does_what_the_jog_does(void) {
   on_screen(&ui, "");
   const sim_text_t *cancel = drawn("Cancel");
   if (cancel) controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = cancel->x + 2, .y = cancel->y + 2});
-  CHECK(ui.screen == SCREEN_PRESET_DETAIL && strcmp(fake.calls[fake.count - 1], "cancel") == 0, "a tap on Cancel");
-  controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = 5, .y = 5});
-  CHECK(ui.screen == SCREEN_PRESET_DETAIL, "a tap on nothing does nothing");
+  CHECK(ui.screen == SCREEN_SETTINGS && strcmp(fake.calls[fake.count - 1], "cancel") == 0, "a tap on Cancel");
 }
 
 // THRU (on-device criteria 8, 9): measured, then saved; nothing arriving isn't taken; Cancel there too.
@@ -314,7 +375,7 @@ static void the_thru_step(void) {
   controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_RIGHT));  // Cancel
   controls_event(&ui, jog(UI_PRESS));
-  CHECK(ui.screen == SCREEN_PRESET_DETAIL && strcmp(fake.calls[fake.count - 1], "cancel") == 0, "Cancel on THRU");
+  CHECK(ui.screen == SCREEN_SETTINGS && strcmp(fake.calls[fake.count - 1], "cancel") == 0, "Cancel on THRU");
 }
 
 // What a slot holds now (criterion 10) and a calibration that can't come back (criterion 11).
@@ -432,7 +493,9 @@ int main(void) {
   a_load_taken_as_the_open();
   the_slot_for_a_sweep();
   ranges_hold_the_presets_listed_with_them();
-  calibrate_opens_on_the_range_for_the_preset();
+  calibrate_on_a_band_goes_straight_to_its_own_sweep();
+  step_1_says_which_band_it_replaces();
+  settings_calibrates_the_wide_ranges();
   a_range_over_a_restricted_band_shows_the_notice();
   the_steps_go_open_short_load_then_save();
   the_one_band_slot_saves_the_presets_own_sweep();

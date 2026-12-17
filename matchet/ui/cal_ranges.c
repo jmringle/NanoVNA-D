@@ -14,10 +14,3 @@ cal_range_t cal_range(unsigned r, unsigned preset) {
   const preset_t *p = &presets[preset < PRESET_COUNT ? preset : 0];
   return (cal_range_t){p->name, p->start, p->stop};
 }
-
-unsigned cal_range_for_preset(unsigned preset) {
-  const preset_t *p = &presets[preset < PRESET_COUNT ? preset : 0];
-  for (unsigned r = 0; r < CAL_RANGE_ONE_BAND; r++)
-    if (wide[r].start <= p->start && p->stop <= wide[r].stop) return r;
-  return CAL_RANGE_ONE_BAND;
-}

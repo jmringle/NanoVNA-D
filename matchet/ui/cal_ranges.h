@@ -13,7 +13,4 @@ typedef struct { const char *name; uint32_t start, stop; } cal_range_t;
 // Range `r` for preset `preset`: the wide ranges are fixed; the last is the preset's own sweep ("40m only").
 cal_range_t cal_range(unsigned r, unsigned preset);
 
-// The range the wizard opens on: the first wide range holding the preset's sweep, else its own sweep.
-unsigned cal_range_for_preset(unsigned preset);
-
 #endif

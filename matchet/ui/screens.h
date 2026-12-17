@@ -35,8 +35,9 @@ int preset_detail_button_at(int x, int y, bool can_tune, bool can_calibrate);  /
 void draw_cal_range(unsigned preset, unsigned focus, const cal_slot_t *slot);
 int cal_range_row_at(int x, int y);                     // the row under a touch, or -1
 // `unsaved`: the calibration in use isn't from a slot, so Cancel can't bring it back (said before measuring).
+// `replaces`: another band's calibration that saving this one replaces (said before measuring), or NULL.
 void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_verdict_t verdict, unsigned focus,
-                   bool unsaved);
+                   bool unsaved, const cal_slot_t *replaces);
 // 0 Measure, 1 Cancel, or -1; on THRU 0 Measure, 1 Skip, 2 Cancel.
 int cal_step_button_at(int x, int y, bool thru);
 void draw_cal_done(unsigned range, unsigned preset, bool saved);

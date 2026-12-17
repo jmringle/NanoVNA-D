@@ -31,10 +31,11 @@ static const char *const home_labels[] = {"Bands", "Check all bands", "Test balu
 static const char *const check_menu_labels[] = {"HF bands", "VHF/UHF", "Back"};
 #define CHECK_MENU_BACK 2
 
-static const char *const settings_labels[] = {"Touch calibration", "Firmware update", "Back"};
+static const char *const settings_labels[] = {"Calibrate a range", "Touch calibration", "Firmware update", "Back"};
 
 static bool can_tune(const ui_state_t *ui);
-static bool has_settings(const ui_state_t *ui) { return ui->ops && (ui->ops->touch_cal || ui->ops->dfu); }
+static bool can_calibrate(const ui_state_t *ui);
+static bool has_settings(const ui_state_t *ui) { return ui->ops && (ui->ops->touch_cal || ui->ops->dfu || can_calibrate(ui)); }
 // Home's buttons: Bands, the tools when there are sweeps, then Settings when there's anything in it.
 static unsigned home_tools(const ui_state_t *ui) { return can_tune(ui) ? 5 : 1; }
 static unsigned home_count(const ui_state_t *ui) { return home_tools(ui) + has_settings(ui); }
@@ -71,22 +72,32 @@ static void on_home(ui_state_t *ui, ui_event_t e) {
   else { ui->screen = SCREEN_TRANSFORMER_SETUP; ui->focus = SETUP_FOCUS_FIRST; ask_thru(ui); }
 }
 
-// Settings: Touch calibration and Firmware update when the firmware gives them, then Back. ui->focus is
-// the place among the buttons shown; `ids` says which each is (SETTINGS_).
-enum { SETTINGS_TOUCH, SETTINGS_DFU, SETTINGS_BACK };
+// Settings: Calibrate a range (the wide ranges: a band's own is on the band, user 2026-12-17), Touch
+// calibration and Firmware update when the firmware gives them, then Back. ui->focus is the place among the
+// buttons shown; `ids` says which each is (SETTINGS_).
+enum { SETTINGS_CALIBRATE, SETTINGS_TOUCH, SETTINGS_DFU, SETTINGS_BACK };
+#define SETTINGS_MAX 4
 static unsigned settings_buttons(const ui_state_t *ui, unsigned *ids, const char **labels) {
   unsigned n = 0;
+  if (can_calibrate(ui)) ids[n++] = SETTINGS_CALIBRATE;
   if (ui->ops->touch_cal) ids[n++] = SETTINGS_TOUCH;
   if (ui->ops->dfu) ids[n++] = SETTINGS_DFU;
   ids[n++] = SETTINGS_BACK;
   for (unsigned i = 0; labels && i < n; i++) labels[i] = settings_labels[ids[i]];
   return n;
 }
+// Where a Settings button is among those shown.
+static unsigned settings_place(const ui_state_t *ui, unsigned id) {
+  unsigned ids[SETTINGS_MAX], n = settings_buttons(ui, ids, NULL), i = 0;
+  while (i < n && ids[i] != id) i++;
+  return i < n ? i : 0;
+}
 static void on_settings(ui_state_t *ui, ui_event_t e) {
-  unsigned ids[3];
+  unsigned ids[SETTINGS_MAX];
   const unsigned n = settings_buttons(ui, ids, NULL);
   if (!on_menu(ui, e, n)) return;
-  if (ids[ui->focus] == SETTINGS_TOUCH) ui->ops->touch_cal();  // the firmware redraws after it
+  if (ids[ui->focus] == SETTINGS_CALIBRATE) { ui->screen = SCREEN_CAL_RANGE; ui->focus = 0; ui->cal_from_settings = true; }
+  else if (ids[ui->focus] == SETTINGS_TOUCH) ui->ops->touch_cal();  // the firmware redraws after it
   else if (ids[ui->focus] == SETTINGS_DFU) { ui->screen = SCREEN_DFU_ASK; ui->focus = 0; }
   else go_home(ui, home_settings(ui));
 }
@@ -96,7 +107,7 @@ static void on_dfu_ask(ui_state_t *ui, ui_event_t e) {
   if (!on_menu(ui, e, 2)) return;
   if (ui->focus == 1) ui->ops->dfu();
   ui->screen = SCREEN_SETTINGS;  // after Back (on the NanoVNA, Enter doesn't return): on Firmware update
-  ui->focus = ui->ops->touch_cal ? 1 : 0;
+  ui->focus = settings_place(ui, SETTINGS_DFU);
 }
 
 static void on_check_menu(ui_state_t *ui, ui_event_t e) {
@@ -131,6 +142,34 @@ static void on_list(ui_state_t *ui, ui_event_t e) {
 
 static bool can_tune(const ui_state_t *ui) { return ui->ops && ui->ops->tune; }
 static bool can_calibrate(const ui_state_t *ui) { return ui->ops && ui->ops->measure; }
+
+// The wizard's steps for range `r`, from step 1 (OPEN).
+static void start_steps(ui_state_t *ui, unsigned r) {
+  ui->range = r;
+  ui->standard = STANDARD_OPEN;
+  ui->verdict = MEASURED;
+  ui->measured = false;
+  ui->screen = SCREEN_CAL_STEP;
+  ui->focus = 0;
+}
+
+// Cancel or done: back where the wizard came from, the band or Settings.
+static void leave_wizard(ui_state_t *ui) {
+  if (!ui->cal_from_settings) { show_detail(ui); return; }
+  ui->screen = SCREEN_SETTINGS;
+  ui->focus = settings_place(ui, SETTINGS_CALIBRATE);
+}
+
+// Before step 1 of a band's own calibration: what its slot holds, when that's another band's (saving
+// replaces it); NULL otherwise.
+static const cal_slot_t *replaced(const ui_state_t *ui, cal_slot_t *out) {
+  if (ui->range != CAL_RANGE_ONE_BAND || ui->measured || ui->standard != STANDARD_OPEN || !ui->ops->slot) return NULL;
+  if (!ui->ops->slot(CAL_RANGE_ONE_BAND, &out->start, &out->stop)) return NULL;
+  const cal_range_t own = cal_range(CAL_RANGE_ONE_BAND, ui->selected);
+  if (out->start == own.start && out->stop == own.stop) return NULL;
+  out->saved = true;
+  return out;
+}
 
 // The detail screen's buttons that are there, in jog order: Back, Chart, Calibrate.
 static unsigned detail_buttons(const ui_state_t *ui, unsigned *ids) {
@@ -167,9 +206,9 @@ static void on_detail(ui_state_t *ui, ui_event_t e) {
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
   switch (ui->focus) {
     case BUTTON_CHART: start_chart(ui); break;
-    case BUTTON_CALIBRATE:
-      ui->screen = SCREEN_CAL_RANGE;
-      ui->focus = cal_range_for_preset(ui->selected);
+    case BUTTON_CALIBRATE:  // the band chosen: its own sweep, straight to step 1 (user 2026-12-17)
+      ui->cal_from_settings = false;
+      start_steps(ui, CAL_RANGE_ONE_BAND);
       break;
     default: ui->screen = SCREEN_PRESETS; break;
   }
@@ -457,26 +496,22 @@ void controls_sweep(ui_state_t *ui, const float (*gamma)[2], unsigned count) {
   if (high >= 1.0f) ui->tune.over = high > 10.0f;  // no reading changes nothing, as for the scale
 }
 
+// Settings' list: the wide ranges, then Cancel (CAL_RANGE_ONE_BAND's place).
 static void on_range(ui_state_t *ui, ui_event_t e) {
-  if (e.kind == UI_LEFT || e.kind == UI_RIGHT) move(&ui->focus, e.kind, CAL_RANGE_COUNT);
+  if (e.kind == UI_LEFT || e.kind == UI_RIGHT) move(&ui->focus, e.kind, CAL_RANGE_ONE_BAND);
   if (e.kind == UI_TOUCH) {
     int row = cal_range_row_at(e.x, e.y);
     if (row < 0) return;
     ui->focus = (unsigned)row;
   }
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
-  if (ui->focus == CAL_RANGE_COUNT) { show_detail(ui); return; }  // Cancel: nothing measured yet
-  ui->range = ui->focus;
-  ui->standard = STANDARD_OPEN;
-  ui->verdict = MEASURED;
-  ui->measured = false;
-  ui->screen = SCREEN_CAL_STEP;
-  ui->focus = 0;
+  if (ui->focus == CAL_RANGE_ONE_BAND) { leave_wizard(ui); return; }  // Cancel: nothing measured yet
+  start_steps(ui, ui->focus);
 }
 
 static void cancel_wizard(ui_state_t *ui) {
   if (ui->measured) ui->ops->cancel();
-  show_detail(ui);
+  leave_wizard(ui);
 }
 
 // The last step measured or skipped: saved to the range's slot, or the one before put back if that fails.
@@ -515,13 +550,13 @@ static void on_step(ui_state_t *ui, ui_event_t e) {
 
 // What the focused range's slot holds, for the range screen (NULL when the firmware can't say).
 static const cal_slot_t *focused_slot(const ui_state_t *ui, cal_slot_t *out) {
-  if (!ui->ops || !ui->ops->slot || ui->focus >= CAL_RANGE_COUNT) return NULL;
+  if (!ui->ops || !ui->ops->slot || ui->focus >= CAL_RANGE_ONE_BAND) return NULL;
   out->saved = ui->ops->slot(ui->focus, &out->start, &out->stop);
   return out;
 }
 
 static void on_done(ui_state_t *ui, ui_event_t e) {
-  if (e.kind == UI_PRESS || (e.kind == UI_TOUCH && cal_done_button_at(e.x, e.y))) show_detail(ui);
+  if (e.kind == UI_PRESS || (e.kind == UI_TOUCH && cal_done_button_at(e.x, e.y))) leave_wizard(ui);
 }
 
 void controls_event(ui_state_t *ui, ui_event_t e) {
@@ -560,7 +595,7 @@ void controls_draw(const ui_state_t *ui) {
                                  for (unsigned i = 0; i < home_tools(ui); i++) labels[i] = home_labels[i];
                                  labels[home_settings(ui)] = "Settings";
                                  draw_menu("Matchet " MATCHET_VERSION, labels, home_count(ui), ui->focus); draw_battery(ui->battery_mv); } break;
-    case SCREEN_SETTINGS:      { unsigned ids[3]; const char *labels[3];
+    case SCREEN_SETTINGS:      { unsigned ids[SETTINGS_MAX]; const char *labels[SETTINGS_MAX];
                                  draw_menu("Settings", labels, settings_buttons(ui, ids, labels), ui->focus); } break;
     case SCREEN_DFU_ASK:       draw_dfu_ask(ui->focus); break;
     case SCREEN_CHECK_MENU:    draw_menu("Check all bands", check_menu_labels, CHECK_MENU_BACK + 1, ui->focus); break;
@@ -568,8 +603,10 @@ void controls_draw(const ui_state_t *ui) {
                                  draw_preset_list(&list); } break;
     case SCREEN_PRESET_DETAIL: draw_preset_detail(ui->selected, ui->focus, can_tune(ui), can_calibrate(ui)); break;
     case SCREEN_CAL_RANGE:     { cal_slot_t slot; draw_cal_range(ui->selected, ui->focus, focused_slot(ui, &slot)); } break;
-    case SCREEN_CAL_STEP:      draw_cal_step(ui->range, ui->selected, ui->standard, ui->verdict, ui->focus,
-                                             !ui->measured && ui->ops->slot_in_use && ui->ops->slot_in_use() < 0); break;
+    case SCREEN_CAL_STEP:      { cal_slot_t was;
+                                 draw_cal_step(ui->range, ui->selected, ui->standard, ui->verdict, ui->focus,
+                                               !ui->measured && ui->ops->slot_in_use && ui->ops->slot_in_use() < 0,
+                                               replaced(ui, &was)); } break;
     case SCREEN_CAL_DONE:      draw_cal_done(ui->range, ui->selected, ui->saved); break;
     case SCREEN_CHART:         draw_chart(ui); break;
     case SCREEN_CHECK:         draw_check(ui); break;

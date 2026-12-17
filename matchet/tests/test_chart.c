@@ -14,6 +14,7 @@
 #include "../ui/screens.h"
 #include "../ui/tune.h"
 #include "../ui/ui.h"
+#include "../ui/cal_ranges.h"
 #include "../tables.h"
 
 static int failures = 0;
@@ -295,11 +296,11 @@ static void one_chart_button_on_the_band(void) {
   ui = detail_of("40m");
   for (int i = 0; i < 2; i++) controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_PRESS));
-  CHECK(ui.screen == SCREEN_CAL_RANGE, "Calibrate comes after Chart");
+  CHECK(ui.screen == SCREEN_CAL_STEP && ui.range == CAL_RANGE_ONE_BAND, "Calibrate comes after Chart: the band's own, step 1");
   ui = detail_of("40m");
   for (int i = 0; i < 9; i++) controls_event(&ui, jog(UI_RIGHT));
   controls_event(&ui, jog(UI_PRESS));
-  CHECK(ui.screen == SCREEN_CAL_RANGE, "the jog stops at Calibrate");
+  CHECK(ui.screen == SCREEN_CAL_STEP, "the jog stops at Calibrate");
 }
 
 static void the_band_buttons_by_touch(void) {
@@ -310,7 +311,7 @@ static void the_band_buttons_by_touch(void) {
   ui = detail_of("20m");
   const sim_text_t *cal = shown(&ui, "Calibrate");
   if (cal) controls_event(&ui, tap(cal));
-  CHECK(ui.screen == SCREEN_CAL_RANGE, "a tap on Calibrate");
+  CHECK(ui.screen == SCREEN_CAL_STEP, "a tap on Calibrate");
 }
 
 static void chart_opens_from_a_preset_and_sweeps_its_range(void) {

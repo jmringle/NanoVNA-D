@@ -333,18 +333,18 @@ void draw_cal_range(unsigned preset, unsigned focus, const cal_slot_t *slot) {
   char line[48];
   clear_screen();
   title("Calibrate");
-  for (unsigned i = 0; i <= CAL_RANGE_COUNT && 1 + i < PARTS - 1; i++) {
-    if (i < CAL_RANGE_COUNT) range_label(line, sizeof line, i, preset);
-    const char *label = i < CAL_RANGE_COUNT ? line : "Cancel";
+  for (unsigned i = 0; i <= CAL_RANGE_ONE_BAND && 1 + i < PARTS - 1; i++) {  // the wide ranges, then Cancel
+    if (i < CAL_RANGE_ONE_BAND) range_label(line, sizeof line, i, preset);
+    const char *label = i < CAL_RANGE_ONE_BAND ? line : "Cancel";
     if (!part_changed(1 + i, sig_num(sig_text(SIG_START, label), i == focus))) continue;
     int y = TITLE_H + (int)i * ROW_H;
     gfx_fill(0, y, SCREEN_W, ROW_H, i == focus ? COLOR_SELECTED : COLOR_BLACK);
     gfx_text(8, y + (ROW_H - font_body.height) / 2, label, &font_body, ink(i == focus, COLOR_WHITE));
   }
-  int y = TITLE_H + (CAL_RANGE_COUNT + 1) * ROW_H + 8;
+  int y = TITLE_H + (CAL_RANGE_ONE_BAND + 1) * ROW_H + 8;
   uint32_t sig = sig_num(sig_num(SIG_START, preset), focus);
   if (slot) sig = sig_num(sig_num(sig_num(sig, slot->saved), slot->start), slot->stop);
-  if (!block_changed(PARTS - 1, sig, y, SCREEN_H - y) || focus >= CAL_RANGE_COUNT) return;
+  if (!block_changed(PARTS - 1, sig, y, SCREEN_H - y) || focus >= CAL_RANGE_ONE_BAND) return;
   cal_range_t r = cal_range(focus, preset);
   mhz_range(line, sizeof line, r.start, r.stop, false);
   gfx_text(4, y, line, &font_body, COLOR_WHITE);
@@ -363,7 +363,7 @@ void draw_cal_range(unsigned preset, unsigned focus, const cal_slot_t *slot) {
 int cal_range_row_at(int x, int y) {
   if (x < 0 || x >= SCREEN_W || y < TITLE_H) return -1;
   int row = (y - TITLE_H) / ROW_H;
-  return row <= CAL_RANGE_COUNT ? row : -1;
+  return row <= CAL_RANGE_ONE_BAND ? row : -1;
 }
 
 // An arrow up to the port, its shaft centered on x (the port's place on the case is checked on the unit).
@@ -376,7 +376,7 @@ static const char *const standard_names[] = {"OPEN", "SHORT", "LOAD", "THRU"};
 
 // One step: which part goes on PORT 1, and what the last try read like if it wasn't taken.
 void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_verdict_t verdict, unsigned focus,
-                   bool unsaved) {
+                   bool unsaved, const cal_slot_t *replaces) {
   char line[48], *p = line, *end = line + sizeof line;
   const unsigned s = standard <= STANDARD_THRU ? standard : STANDARD_OPEN;
   const bool thru = s == STANDARD_THRU;
@@ -417,7 +417,17 @@ void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_ver
       if (unsaved) { first = "The calibration in use"; second = "isn't saved: Cancel can't keep it"; }
       break;
   }
-  if (block_changed(2, sig_num(sig_num(SIG_START, verdict), unsaved), 196, 2 * LINE_H) && first) {
+  char was[32];
+  if (!first && replaces) {  // the band's own slot holds another band's: saving replaces it
+    first = "Replaces the one saved";
+    char *w = was, *wend = was + sizeof was;
+    put(&w, wend, "for ");
+    mhz_range(w, (size_t)(wend - w), replaces->start, replaces->stop, false);
+    second = was;
+  }
+  uint32_t said = sig_num(sig_num(SIG_START, verdict), unsaved);
+  if (replaces) said = sig_num(sig_num(said, replaces->start), replaces->stop);
+  if (block_changed(2, said, 196, 2 * LINE_H) && first) {
     gfx_text(4, 196, first, &font_body, COLOR_NOTICE);
     gfx_text(4, 196 + LINE_H, second, &font_body, COLOR_NOTICE);
   }

@@ -64,18 +64,11 @@ static unsigned wizard(unsigned preset, const char *folder, bool saves) {
   right(&ui);  // Chart
   right(&ui);  // Calibrate
   snprintf(name, sizeof name, "cal-%02u-detail", preset); shot(&ui, folder, name); shots++;
-  press(&ui);
-  if (ui.screen != SCREEN_CAL_RANGE) {  // the detail screen's buttons changed: this path must follow them
-    fprintf(stderr, "sim: Calibrate didn't open the calibration ranges (screen %d)\n", (int)ui.screen);
+  press(&ui);  // straight to step 1 of the band's own calibration (user 2026-12-17)
+  if (ui.screen != SCREEN_CAL_STEP) {  // the detail screen's buttons changed: this path must follow them
+    fprintf(stderr, "sim: Calibrate didn't start the band's calibration (screen %d)\n", (int)ui.screen);
     exit(1);
   }
-  for (unsigned r = 0; r <= CAL_RANGE_COUNT; r++) {
-    while (ui.focus > r) controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
-    while (ui.focus < r) right(&ui);
-    snprintf(name, sizeof name, "cal-%02u-range-%u", preset, r); shot(&ui, folder, name); shots++;
-  }
-  controls_event(&ui, (ui_event_t){.kind = UI_LEFT});  // the one-band slot
-  press(&ui);
   next_verdict = 1;  // a wrong part of each kind, a failed sweep, then measured
   save_ok = saves;
   for (unsigned i = 0; ui.screen == SCREEN_CAL_STEP && i < 16; i++) {
@@ -83,6 +76,26 @@ static unsigned wizard(unsigned preset, const char *folder, bool saves) {
     press(&ui);
   }
   snprintf(name, sizeof name, "cal-%02u-done", preset); shot(&ui, folder, name); shots++;
+  return shots;
+}
+
+// Settings, Calibrate a range: the wide ranges' list, each row focused (Cancel last).
+static unsigned ranges(const char *folder) {
+  ui_state_t ui;
+  char name[64];
+  unsigned shots = 0;
+  controls_init(&ui, &sim_ops);
+  for (int i = 0; i < 8; i++) right(&ui);  // Home: Settings, the last
+  press(&ui);
+  press(&ui);  // Calibrate a range, the first
+  if (ui.screen != SCREEN_CAL_RANGE) {
+    fprintf(stderr, "sim: Settings didn't open the calibration ranges (screen %d)\n", (int)ui.screen);
+    exit(1);
+  }
+  for (unsigned r = 0; r <= CAL_RANGE_ONE_BAND; r++) {
+    while (ui.focus < r) right(&ui);
+    snprintf(name, sizeof name, "cal-range-%u", r); shot(&ui, folder, name); shots++;
+  }
   return shots;
 }
 
@@ -415,6 +428,7 @@ int main(int argc, char **argv) {
     screens += 2;
   }
   for (unsigned i = 0; i < PRESET_COUNT; i++) screens += wizard(i, argv[1], i != 0);
+  screens += ranges(argv[1]);
   for (unsigned i = 0; i < PRESET_COUNT; i++) screens += chart(i, argv[1]);  // 160m: a failed save
   screens += check(CHECK_HF, argv[1]) + check(CHECK_VHF, argv[1]);
   screens += transformer(argv[1]);
@@ -439,7 +453,9 @@ int main(int argc, char **argv) {
     screens += 6;
   }
   {  // Settings (Settings criterion 6): Home with six buttons, Settings, the question with each button lit
-    static const nanovna_ops_t settings_ops = {.tune = sim_tune, .touch_cal = sim_touch_cal, .dfu = sim_dfu};
+    // As the unit: calibration too, so Settings has Calibrate a range first (the hardware check compares).
+    static const nanovna_ops_t settings_ops = {.tune = sim_tune, .touch_cal = sim_touch_cal, .dfu = sim_dfu,
+                                               .measure = sim_measure, .save = sim_save, .cancel = sim_cancel};
     ui_state_t ui;
     controls_init(&ui, &settings_ops);
     for (int i = 0; i < 6; i++) {  // the unit's Home, each button lit: the hardware check finds Home with these
@@ -452,7 +468,8 @@ int main(int argc, char **argv) {
     shot(&ui, argv[1], "settings-home");
     controls_event(&ui, (ui_event_t){.kind = UI_PRESS});
     shot(&ui, argv[1], "settings");
-    controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
+    controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});  // Touch calibration
+    controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});  // Firmware update
     controls_event(&ui, (ui_event_t){.kind = UI_PRESS});
     shot(&ui, argv[1], "settings-dfu-back");
     controls_event(&ui, (ui_event_t){.kind = UI_RIGHT});
