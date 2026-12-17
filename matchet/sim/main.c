@@ -64,11 +64,19 @@ static unsigned wizard(unsigned preset, const char *folder, bool saves) {
   right(&ui);  // Chart
   right(&ui);  // Calibrate
   snprintf(name, sizeof name, "cal-%02u-detail", preset); shot(&ui, folder, name); shots++;
-  press(&ui);  // straight to step 1 of the band's own calibration (user 2026-12-17)
-  if (ui.screen != SCREEN_CAL_STEP) {  // the detail screen's buttons changed: this path must follow them
-    fprintf(stderr, "sim: Calibrate didn't start the band's calibration (screen %d)\n", (int)ui.screen);
+  press(&ui);  // which slot to save the band's own calibration in (user 2026-12-17)
+  if (ui.screen != SCREEN_CAL_SLOT) {  // the detail screen's buttons changed: this path must follow them
+    fprintf(stderr, "sim: Calibrate didn't ask for a slot (screen %d)\n", (int)ui.screen);
     exit(1);
   }
+  const unsigned offered = ui.focus;
+  for (unsigned s = 0; s <= CAL_RANGE_COUNT; s++) {  // each slot lit, then Cancel
+    while (ui.focus > s) controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
+    while (ui.focus < s) right(&ui);
+    snprintf(name, sizeof name, "cal-%02u-slot-%u", preset, s); shot(&ui, folder, name); shots++;
+  }
+  while (ui.focus > offered) controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
+  press(&ui);  // the slot offered: step 1
   next_verdict = 1;  // a wrong part of each kind, a failed sweep, then measured
   save_ok = saves;
   for (unsigned i = 0; ui.screen == SCREEN_CAL_STEP && i < 16; i++) {

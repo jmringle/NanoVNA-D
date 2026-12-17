@@ -360,6 +360,35 @@ void draw_cal_range(unsigned preset, unsigned focus, const cal_slot_t *slot) {
   restricted_notice(y + LINE_H + 4, r.start, r.stop);
 }
 
+void draw_cal_slot(unsigned preset, unsigned focus, const cal_slot_t *slots) {
+  char line[48], *p = line, *end = line + sizeof line;
+  clear_screen();
+  put(&p, end, "Save ");
+  put(&p, end, presets[preset < PRESET_COUNT ? preset : 0].name);
+  put(&p, end, " in");
+  title(line);
+  for (unsigned i = 0; i <= CAL_RANGE_COUNT && 1 + i < PARTS; i++) {  // the slots, then Cancel
+    p = line;
+    if (i == CAL_RANGE_COUNT) put(&p, end, "Cancel");
+    else {
+      put(&p, end, "Slot ");
+      put_uint(&p, end, i + 1, 1);
+      if (slots && slots[i].saved) { put(&p, end, ": "); mhz_range(p, (size_t)(end - p), slots[i].start, slots[i].stop, false); }
+      else if (slots) put(&p, end, ": empty");
+    }
+    if (!part_changed(1 + i, sig_num(sig_text(SIG_START, line), i == focus))) continue;
+    int y = TITLE_H + (int)i * ROW_H;
+    gfx_fill(0, y, SCREEN_W, ROW_H, i == focus ? COLOR_SELECTED : COLOR_BLACK);
+    gfx_text(8, y + (ROW_H - font_body.height) / 2, line, &font_body, ink(i == focus, COLOR_WHITE));
+  }
+}
+
+int cal_slot_row_at(int x, int y) {
+  if (x < 0 || x >= SCREEN_W || y < TITLE_H) return -1;
+  int row = (y - TITLE_H) / ROW_H;
+  return row <= CAL_RANGE_COUNT ? row : -1;
+}
+
 int cal_range_row_at(int x, int y) {
   if (x < 0 || x >= SCREEN_W || y < TITLE_H) return -1;
   int row = (y - TITLE_H) / ROW_H;
@@ -376,7 +405,7 @@ static const char *const standard_names[] = {"OPEN", "SHORT", "LOAD", "THRU"};
 
 // One step: which part goes on PORT 1, and what the last try read like if it wasn't taken.
 void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_verdict_t verdict, unsigned focus,
-                   bool unsaved, const cal_slot_t *replaces) {
+                   bool unsaved) {
   char line[48], *p = line, *end = line + sizeof line;
   const unsigned s = standard <= STANDARD_THRU ? standard : STANDARD_OPEN;
   const bool thru = s == STANDARD_THRU;
@@ -417,17 +446,7 @@ void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_ver
       if (unsaved) { first = "The calibration in use"; second = "isn't saved: Cancel can't keep it"; }
       break;
   }
-  char was[32];
-  if (!first && replaces) {  // the band's own slot holds another band's: saving replaces it
-    first = "Replaces the one saved";
-    char *w = was, *wend = was + sizeof was;
-    put(&w, wend, "for ");
-    mhz_range(w, (size_t)(wend - w), replaces->start, replaces->stop, false);
-    second = was;
-  }
-  uint32_t said = sig_num(sig_num(SIG_START, verdict), unsaved);
-  if (replaces) said = sig_num(sig_num(said, replaces->start), replaces->stop);
-  if (block_changed(2, said, 196, 2 * LINE_H) && first) {
+  if (block_changed(2, sig_num(sig_num(SIG_START, verdict), unsaved), 196, 2 * LINE_H) && first) {
     gfx_text(4, 196, first, &font_body, COLOR_NOTICE);
     gfx_text(4, 196 + LINE_H, second, &font_body, COLOR_NOTICE);
   }
@@ -449,7 +468,7 @@ int cal_step_button_at(int x, int y, bool thru) {
   return -1;
 }
 
-void draw_cal_done(unsigned range, unsigned preset, bool saved) {
+void draw_cal_done(unsigned range, unsigned preset, unsigned slot, bool saved) {
   char line[48], *p = line, *end = line + sizeof line;
   gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
   if (saved) {
@@ -461,7 +480,7 @@ void draw_cal_done(unsigned range, unsigned preset, bool saved) {
     gfx_text(4, 4 + LINE_H, line, &font_body, COLOR_WHITE);
     p = line;
     put(&p, end, "In slot ");
-    put_uint(&p, end, range + 1, 1);
+    put_uint(&p, end, slot + 1, 1);
     gfx_text(4, 4 + 2 * LINE_H, line, &font_body, COLOR_WHITE);
   } else {
     gfx_text(4, 4, "Not saved", &font_body, COLOR_NOTICE);

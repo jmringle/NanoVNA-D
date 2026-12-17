@@ -51,9 +51,12 @@ static void fake_cancel(void) { call("cancel"); }
 
 // What the slots hold: slot 0 1.8-30 MHz, the rest empty; the calibration in use came from slot 0.
 static int in_use = 0;
-static uint32_t band_start, band_stop;  // the one-band slot (4): empty while band_stop is 0
+static uint32_t band_start, band_stop;  // slot 5 (index 4): empty while band_stop is 0
+static bool full;                      // every slot holds something (slots 2-4: 1-2 MHz)
 static bool fake_slot(unsigned slot, uint32_t *start, uint32_t *stop) {
   if (slot == CAL_RANGE_ONE_BAND && band_stop) { *start = band_start; *stop = band_stop; return true; }
+  if (full && slot != 0 && slot != CAL_RANGE_ONE_BAND) { *start = 1000000; *stop = 2000000; return true; }
+  if (full && slot == CAL_RANGE_ONE_BAND) { *start = 890000000; *stop = 940000000; return true; }
   if (slot != 0) return false;
   *start = 1800000;
   *stop = 30000000;
@@ -90,9 +93,9 @@ static unsigned preset_index(const char *name) {
   return 0;
 }
 
-// The preset's detail screen, Calibrate focused (jog right) and pressed: straight to step 1 of the band's
-// own calibration (user 2026-12-17: it knows the band chosen).
-static ui_state_t at_step(const char *preset) {
+// The preset's detail screen, Calibrate focused (jog right) and pressed: the band's own calibration, which
+// slot to save it in first (user 2026-12-17: the band is known; the slot is chosen).
+static ui_state_t at_slots(const char *preset) {
   reset_fake();
   ui_state_t ui;
   controls_init(&ui, &ops);
@@ -100,6 +103,13 @@ static ui_state_t at_step(const char *preset) {
   ui.selected = preset_index(preset);
   controls_event(&ui, jog(UI_PRESS));   // open the preset
   controls_event(&ui, jog(UI_RIGHT));   // Back -> Calibrate
+  controls_event(&ui, jog(UI_PRESS));
+  return ui;
+}
+
+// The same, the slot offered taken: step 1.
+static ui_state_t at_step(const char *preset) {
+  ui_state_t ui = at_slots(preset);
   controls_event(&ui, jog(UI_PRESS));
   return ui;
 }
@@ -150,44 +160,64 @@ static void ranges_hold_the_presets_listed_with_them(void) {
   CHECK(lora.start == 874000000 && lora.stop == 956000000, "LoRa/33cm is 874-956 MHz");
 }
 
-static void calibrate_on_a_band_goes_straight_to_its_own_sweep(void) {
-  ui_state_t ui = at_step("40m");
-  CHECK(ui.screen == SCREEN_CAL_STEP && ui.range == CAL_RANGE_ONE_BAND && ui.standard == STANDARD_OPEN,
-        "Calibrate on 40m: step 1 of 40m's own calibration, no list");
-  CHECK(on_screen(&ui, "40m only") && on_screen(&ui, "Step 1 of 4"), "named for the band");
+static void calibrate_on_a_band_asks_which_slot_then_measures_the_band(void) {
+  char why[160];
+  ui_state_t ui = at_slots("40m");  // the fake: slot 1 holds 1.8-30 MHz, the rest empty
+  CHECK(ui.screen == SCREEN_CAL_SLOT, "Calibrate on 40m: which slot to save in");
+  CHECK(on_screen(&ui, "Save 40m in") && on_screen(&ui, "Slot 1: 1.8-30 MHz") && on_screen(&ui, "Slot 2: empty") &&
+        on_screen(&ui, "Slot 5: empty") && on_screen(&ui, "Cancel"), "each slot, with what it holds");
+  CHECK(sim_check(why, sizeof why), "fits (%s)", why);
+  CHECK(ui.focus == 1, "offered: the first empty slot (slot 2)");
   CHECK(fake.count == 0, "nothing measured yet");
+  controls_event(&ui, jog(UI_RIGHT));  // slot 3
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_CAL_STEP && ui.range == CAL_RANGE_ONE_BAND && ui.standard == STANDARD_OPEN,
+        "then step 1 of 40m's own sweep");
+  CHECK(on_screen(&ui, "40m only") && on_screen(&ui, "Step 1 of 4"), "named for the band");
   for (int i = 0; i < 3; i++) controls_event(&ui, jog(UI_PRESS));  // OPEN, SHORT, LOAD
   controls_event(&ui, jog(UI_RIGHT));  // THRU: Skip
   controls_event(&ui, jog(UI_PRESS));
   char want[48];
   unsigned p = preset_index("40m");
-  snprintf(want, sizeof want, "save 4 %u-%u", (unsigned)presets[p].start, (unsigned)presets[p].stop);
-  CHECK(fake.count == 4 && strcmp(fake.calls[3], want) == 0, "%s, want %s", fake.calls[3], want);
-  CHECK(on_screen(&ui, "Saved: 40m only"), "saved for the band");
+  snprintf(want, sizeof want, "save 2 %u-%u", (unsigned)presets[p].start, (unsigned)presets[p].stop);
+  CHECK(fake.count == 4 && strcmp(fake.calls[3], want) == 0, "in the slot chosen: %s, want %s", fake.calls[3], want);
+  CHECK(on_screen(&ui, "Saved: 40m only") && on_screen(&ui, "In slot 3"), "says where");
   controls_event(&ui, jog(UI_PRESS));  // OK
   CHECK(ui.screen == SCREEN_PRESET_DETAIL && strcmp(presets[ui.selected].name, "40m") == 0, "back on 40m");
+  ui = at_slots("40m");
+  for (int i = 0; i < 8; i++) controls_event(&ui, jog(UI_RIGHT));
+  CHECK(ui.focus == CAL_RANGE_COUNT && on_screen(&ui, "Cancel"), "Cancel after the five slots");
+  controls_event(&ui, jog(UI_PRESS));
+  CHECK(ui.screen == SCREEN_PRESET_DETAIL && fake.count == 0, "Cancel: back on 40m, nothing called");
   ui = at_step("40m");
   controls_event(&ui, jog(UI_RIGHT));  // Measure -> Cancel
   controls_event(&ui, jog(UI_PRESS));
   CHECK(ui.screen == SCREEN_PRESET_DETAIL && fake.count == 0, "Cancel at step 1: back on 40m");
 }
 
-// The one-band slot holds one band: step 1 says which calibration it replaces.
-static void step_1_says_which_band_it_replaces(void) {
-  char why[160];
-  band_start = 14000000, band_stop = 14350000;  // 20m's
-  ui_state_t ui = at_step("40m");
-  CHECK(shown_containing(&ui, "Replaces") && shown_containing(&ui, "14-14.35 MHz"), "20m's is replaced: said");
-  CHECK(sim_check(why, sizeof why), "fits (%s)", why);
-  controls_event(&ui, jog(UI_PRESS));
-  CHECK(!shown_containing(&ui, "Replaces"), "said on step 1 only");
+// The slot offered: the one holding this band's calibration already, else the first empty, else slot 5.
+static void the_slot_offered(void) {
   unsigned p = preset_index("40m");
-  band_start = presets[p].start, band_stop = presets[p].stop;  // 40m's own: nothing else lost
-  ui = at_step("40m");
-  CHECK(!shown_containing(&ui, "Replaces"), "the same band again: nothing to say");
+  band_start = presets[p].start, band_stop = presets[p].stop;
+  ui_state_t ui = at_slots("40m");
+  CHECK(ui.focus == CAL_RANGE_ONE_BAND, "40m's own already in slot 5: slot 5");
   band_stop = 0;
-  ui = at_step("40m");
-  CHECK(!shown_containing(&ui, "Replaces"), "an empty slot: nothing to say");
+  full = true;
+  ui = at_slots("40m");
+  CHECK(ui.focus == CAL_RANGE_ONE_BAND && on_screen(&ui, "Slot 5: 890-940 MHz"), "every slot full: slot 5");
+  full = false;
+}
+
+// Any band's own sweep can be in a slot: every one fits on its row.
+static void every_bands_range_fits_in_the_slot_list(void) {
+  char why[160];
+  for (unsigned p = 0; p < PRESET_COUNT; p++) {
+    band_start = presets[p].start, band_stop = presets[p].stop;
+    ui_state_t ui = at_slots(presets[p].name);
+    on_screen(&ui, "");
+    CHECK(sim_check(why, sizeof why), "%s in slot 5: %s", presets[p].name, why);
+  }
+  band_stop = 0;
 }
 
 // The wide ranges moved to Settings: HF, VHF, UHF, LoRa/33cm and Cancel; no band's own.
@@ -246,7 +276,7 @@ static void the_one_band_slot_saves_the_presets_own_sweep(void) {
   controls_event(&ui, jog(UI_PRESS));
   char want[48];
   unsigned p = preset_index("ADS-B");
-  snprintf(want, sizeof want, "save 4 %u-%u", (unsigned)presets[p].start, (unsigned)presets[p].stop);
+  snprintf(want, sizeof want, "save 1 %u-%u", (unsigned)presets[p].start, (unsigned)presets[p].stop);
   CHECK(fake.count == 4 && strcmp(fake.calls[3], want) == 0, "%s, want %s", fake.calls[3], want);
   CHECK(on_screen(&ui, "Saved: ADS-B only"), "named for the preset");
 }
@@ -493,8 +523,9 @@ int main(void) {
   a_load_taken_as_the_open();
   the_slot_for_a_sweep();
   ranges_hold_the_presets_listed_with_them();
-  calibrate_on_a_band_goes_straight_to_its_own_sweep();
-  step_1_says_which_band_it_replaces();
+  calibrate_on_a_band_asks_which_slot_then_measures_the_band();
+  the_slot_offered();
+  every_bands_range_fits_in_the_slot_list();
   settings_calibrates_the_wide_ranges();
   a_range_over_a_restricted_band_shows_the_notice();
   the_steps_go_open_short_load_then_save();

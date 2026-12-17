@@ -12,7 +12,7 @@
 typedef enum { ANTENNA_DIPOLE, ANTENNA_VERTICAL, ANTENNA_EFHW, ANTENNA_OTHER, ANTENNA_TYPES } antenna_t;
 #define ANTENNA_PRESETS 32  // room for every preset (tables.h's PRESET_COUNT; the chart test checks it)
 
-typedef enum { SCREEN_HOME, SCREEN_CHECK_MENU, SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_CHART, SCREEN_CHECK,
+typedef enum { SCREEN_HOME, SCREEN_CHECK_MENU, SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_SLOT, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_CHART, SCREEN_CHECK,
                SCREEN_TRANSFORMER_SETUP, SCREEN_TRANSFORMER, SCREEN_CABLE_SETUP, SCREEN_CABLE,
                SCREEN_SWEEP_SETUP, SCREEN_SWEEP, SCREEN_SETTINGS, SCREEN_DFU_ASK } screen_t;
 typedef enum { UI_LEFT, UI_RIGHT, UI_PRESS, UI_TOUCH } ui_event_kind_t;
@@ -112,6 +112,7 @@ typedef struct {
   unsigned selected;     // the preset, an index into presets[] (tables.h)
   unsigned focus;        // the focused button or row on the current screen
   unsigned range;        // the calibration range picked (cal_ranges.h)
+  unsigned slot;         // the flash slot it's saved in: a wide range's own; a band's, the one chosen
   bool cal_from_settings; // the wizard came from Settings (a wide range): it goes back there, not to the band
   standard_t standard;   // the wizard's current step
   cal_verdict_t verdict; // the last measurement's verdict, shown on the step screen

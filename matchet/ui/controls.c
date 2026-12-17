@@ -160,15 +160,37 @@ static void leave_wizard(ui_state_t *ui) {
   ui->focus = settings_place(ui, SETTINGS_CALIBRATE);
 }
 
-// Before step 1 of a band's own calibration: what its slot holds, when that's another band's (saving
-// replaces it); NULL otherwise.
-static const cal_slot_t *replaced(const ui_state_t *ui, cal_slot_t *out) {
-  if (ui->range != CAL_RANGE_ONE_BAND || ui->measured || ui->standard != STANDARD_OPEN || !ui->ops->slot) return NULL;
-  if (!ui->ops->slot(CAL_RANGE_ONE_BAND, &out->start, &out->stop)) return NULL;
+// What each slot holds; false when the firmware can't say.
+static bool read_slots(const ui_state_t *ui, cal_slot_t *slots) {
+  if (!ui->ops || !ui->ops->slot) return false;
+  for (unsigned i = 0; i < CAL_RANGE_COUNT; i++) slots[i].saved = ui->ops->slot(i, &slots[i].start, &slots[i].stop);
+  return true;
+}
+
+// The slot offered for a band's calibration: the one holding this band's already, else the first empty one,
+// else the last (the one-band slot).
+static unsigned offered_slot(const ui_state_t *ui) {
+  cal_slot_t slots[CAL_RANGE_COUNT];
+  if (!read_slots(ui, slots)) return CAL_RANGE_ONE_BAND;
   const cal_range_t own = cal_range(CAL_RANGE_ONE_BAND, ui->selected);
-  if (out->start == own.start && out->stop == own.stop) return NULL;
-  out->saved = true;
-  return out;
+  for (unsigned i = 0; i < CAL_RANGE_COUNT; i++)
+    if (slots[i].saved && slots[i].start == own.start && slots[i].stop == own.stop) return i;
+  for (unsigned i = 0; i < CAL_RANGE_COUNT; i++) if (!slots[i].saved) return i;
+  return CAL_RANGE_ONE_BAND;
+}
+
+// A band's slots, then Cancel: pressing a slot starts the band's own calibration, to be saved there.
+static void on_slot(ui_state_t *ui, ui_event_t e) {
+  if (e.kind == UI_LEFT || e.kind == UI_RIGHT) move(&ui->focus, e.kind, CAL_RANGE_COUNT);
+  if (e.kind == UI_TOUCH) {
+    int row = cal_slot_row_at(e.x, e.y);
+    if (row < 0) return;
+    ui->focus = (unsigned)row;
+  }
+  if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
+  if (ui->focus == CAL_RANGE_COUNT) { show_detail(ui); return; }  // Cancel: nothing measured yet
+  ui->slot = ui->focus;
+  start_steps(ui, CAL_RANGE_ONE_BAND);
 }
 
 // The detail screen's buttons that are there, in jog order: Back, Chart, Calibrate.
@@ -206,9 +228,10 @@ static void on_detail(ui_state_t *ui, ui_event_t e) {
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
   switch (ui->focus) {
     case BUTTON_CHART: start_chart(ui); break;
-    case BUTTON_CALIBRATE:  // the band chosen: its own sweep, straight to step 1 (user 2026-12-17)
+    case BUTTON_CALIBRATE:  // the band chosen: its own sweep; first, which slot to save it in (user 2026-12-17)
       ui->cal_from_settings = false;
-      start_steps(ui, CAL_RANGE_ONE_BAND);
+      ui->screen = SCREEN_CAL_SLOT;
+      ui->focus = offered_slot(ui);
       break;
     default: ui->screen = SCREEN_PRESETS; break;
   }
@@ -506,6 +529,7 @@ static void on_range(ui_state_t *ui, ui_event_t e) {
   }
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
   if (ui->focus == CAL_RANGE_ONE_BAND) { leave_wizard(ui); return; }  // Cancel: nothing measured yet
+  ui->slot = ui->focus;  // a wide range is saved in its own slot
   start_steps(ui, ui->focus);
 }
 
@@ -517,7 +541,7 @@ static void cancel_wizard(ui_state_t *ui) {
 // The last step measured or skipped: saved to the range's slot, or the one before put back if that fails.
 static void save_calibration(ui_state_t *ui) {
   cal_range_t r = cal_range(ui->range, ui->selected);
-  ui->saved = ui->ops->save(ui->range, r.start, r.stop);
+  ui->saved = ui->ops->save(ui->slot, r.start, r.stop);
   if (!ui->saved) ui->ops->cancel();
   ui->screen = SCREEN_CAL_DONE;
   ui->focus = 0;
@@ -561,7 +585,8 @@ static void on_done(ui_state_t *ui, ui_event_t e) {
 
 void controls_event(ui_state_t *ui, ui_event_t e) {
   if (ui->selected >= PRESET_COUNT) ui->selected = 0;
-  const bool wizard = ui->screen == SCREEN_CAL_RANGE || ui->screen == SCREEN_CAL_STEP || ui->screen == SCREEN_CAL_DONE;
+  const bool wizard = ui->screen == SCREEN_CAL_SLOT || ui->screen == SCREEN_CAL_RANGE || ui->screen == SCREEN_CAL_STEP ||
+                      ui->screen == SCREEN_CAL_DONE;
   const bool sweeps = ui->screen == SCREEN_CHART || ui->screen == SCREEN_CHECK ||
                       ui->screen == SCREEN_CHECK_MENU ||
                       ui->screen == SCREEN_TRANSFORMER_SETUP || ui->screen == SCREEN_TRANSFORMER ||
@@ -575,6 +600,7 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
     case SCREEN_DFU_ASK:       on_dfu_ask(ui, e); break;
     case SCREEN_PRESETS:       on_list(ui, e); break;
     case SCREEN_PRESET_DETAIL: on_detail(ui, e); break;
+    case SCREEN_CAL_SLOT:      on_slot(ui, e); break;
     case SCREEN_CAL_RANGE:     on_range(ui, e); break;
     case SCREEN_CAL_STEP:      on_step(ui, e); break;
     case SCREEN_CAL_DONE:      on_done(ui, e); break;
@@ -603,11 +629,11 @@ void controls_draw(const ui_state_t *ui) {
                                  draw_preset_list(&list); } break;
     case SCREEN_PRESET_DETAIL: draw_preset_detail(ui->selected, ui->focus, can_tune(ui), can_calibrate(ui)); break;
     case SCREEN_CAL_RANGE:     { cal_slot_t slot; draw_cal_range(ui->selected, ui->focus, focused_slot(ui, &slot)); } break;
-    case SCREEN_CAL_STEP:      { cal_slot_t was;
-                                 draw_cal_step(ui->range, ui->selected, ui->standard, ui->verdict, ui->focus,
-                                               !ui->measured && ui->ops->slot_in_use && ui->ops->slot_in_use() < 0,
-                                               replaced(ui, &was)); } break;
-    case SCREEN_CAL_DONE:      draw_cal_done(ui->range, ui->selected, ui->saved); break;
+    case SCREEN_CAL_SLOT:      { cal_slot_t slots[CAL_RANGE_COUNT];
+                                 draw_cal_slot(ui->selected, ui->focus, read_slots(ui, slots) ? slots : NULL); } break;
+    case SCREEN_CAL_STEP:      draw_cal_step(ui->range, ui->selected, ui->standard, ui->verdict, ui->focus,
+                                             !ui->measured && ui->ops->slot_in_use && ui->ops->slot_in_use() < 0); break;
+    case SCREEN_CAL_DONE:      draw_cal_done(ui->range, ui->selected, ui->slot, ui->saved); break;
     case SCREEN_CHART:         draw_chart(ui); break;
     case SCREEN_CHECK:         draw_check(ui); break;
     case SCREEN_TRANSFORMER_SETUP: draw_transformer_setup(ui); break;

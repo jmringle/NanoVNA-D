@@ -34,13 +34,16 @@ int preset_detail_button_at(int x, int y, bool can_tune, bool can_calibrate);  /
 // The ranges, then Cancel (row CAL_RANGE_COUNT); `slot`: what the focused range's slot holds now (NULL: not known).
 void draw_cal_range(unsigned preset, unsigned focus, const cal_slot_t *slot);
 int cal_range_row_at(int x, int y);                     // the row under a touch, or -1
+// Which slot a band's calibration goes in (user 2026-12-17): each slot with what it holds (`slots`: NULL when
+// the firmware can't say), then Cancel.
+void draw_cal_slot(unsigned preset, unsigned focus, const cal_slot_t *slots);
+int cal_slot_row_at(int x, int y);                      // the row under a touch, or -1
 // `unsaved`: the calibration in use isn't from a slot, so Cancel can't bring it back (said before measuring).
-// `replaces`: another band's calibration that saving this one replaces (said before measuring), or NULL.
 void draw_cal_step(unsigned range, unsigned preset, standard_t standard, cal_verdict_t verdict, unsigned focus,
-                   bool unsaved, const cal_slot_t *replaces);
+                   bool unsaved);
 // 0 Measure, 1 Cancel, or -1; on THRU 0 Measure, 1 Skip, 2 Cancel.
 int cal_step_button_at(int x, int y, bool thru);
-void draw_cal_done(unsigned range, unsigned preset, bool saved);
+void draw_cal_done(unsigned range, unsigned preset, unsigned slot, bool saved);
 bool cal_done_button_at(int x, int y);                  // OK
 
 // A line of text on a chart screen, so an update redraws only the lines that changed.
