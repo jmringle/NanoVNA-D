@@ -16,6 +16,10 @@
 void controls_init(ui_state_t *ui, const nanovna_ops_t *ops) {
   *ui = (ui_state_t){.screen = SCREEN_HOME, .ops = ops};
   sweep_init(&ui->sweep);
+  // Each band's antenna type starts as Dipole on the ham bands 160m to 6m (a wire at home), Other elsewhere:
+  // 2m up, LoRa, CB, airband and receive bands are an HT's, a whip or a module's (user 2026-12-19).
+  for (unsigned p = 0; p < PRESET_COUNT && p < ANTENNA_PRESETS; p++)
+    ui->antenna[p] = strcmp(presets[p].group, "Ham") == 0 && presets[p].high <= 54000000 ? ANTENNA_DIPOLE : ANTENNA_OTHER;
 }
 
 static void move(unsigned *focus, ui_event_kind_t kind, unsigned last) {

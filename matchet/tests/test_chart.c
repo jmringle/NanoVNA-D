@@ -408,6 +408,9 @@ static void the_trim_advice(void) {
   }
   ui_state_t ui = charting("2m");
   controls_sweep(&ui, duck, 101);
+  CHECK(shown(&ui, "Lengthen about") != NULL && shown(&ui, "1.5%") != NULL && shown(&ui, "0.3 in/leg") == NULL,
+        "the real duck, 2m starting on Other: the percent only ((148.254 - 146) / 146)");
+  ui.antenna[ui.selected] = ANTENNA_DIPOLE;
   CHECK(shown(&ui, "Lengthen about") != NULL && shown(&ui, "0.3 in/leg") != NULL, "the real duck as a dipole: 0.3 in");
   sweep_all(&ui, 1, 0);
   CHECK(shown(&ui, "Check the") != NULL && shown(&ui, "antenna") != NULL, "nothing attached: no made-up advice");
@@ -474,6 +477,29 @@ static void the_type_is_per_preset(void) {
   const sim_text_t *type = shown(&ui, "Vertical");
   if (type) controls_event(&ui, tap(type));
   CHECK(shown(&ui, "EFHW") != NULL, "a tap cycles too");
+}
+
+// Where each band's type starts (user 2026-12-19): Dipole for the ham bands 160m to 6m (a wire at home);
+// Other for the rest, where the antenna is an HT's, a whip or a module's (2m up, LoRa, CB, airband, FM and
+// ADS-B receive). Listed here by name, not by the rule the code uses, so a new preset has to be decided.
+static void the_type_starts_by_band(void) {
+  static const char *const dipoles[] = {"160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m"};
+  ui_state_t ui;
+  controls_init(&ui, NULL);
+  unsigned n_dipole = 0;
+  for (unsigned p = 0; p < PRESET_COUNT; p++) {
+    bool dipole = false;
+    for (unsigned d = 0; d < sizeof dipoles / sizeof dipoles[0]; d++) dipole |= strcmp(presets[p].name, dipoles[d]) == 0;
+    n_dipole += dipole;
+    CHECK(ui.antenna[p] == (dipole ? ANTENNA_DIPOLE : ANTENNA_OTHER), "%s starts on %s (%u)", presets[p].name,
+          dipole ? "Dipole" : "Other", ui.antenna[p]);
+  }
+  CHECK(n_dipole == sizeof dipoles / sizeof dipoles[0], "every listed band is a preset");
+  ui = charting("LoRa 915");
+  CHECK(shown(&ui, "Other") != NULL && shown(&ui, "Dipole") == NULL, "LoRa 915's Chart: the button says Other");
+  const sim_text_t *type = shown(&ui, "Other");
+  if (type) controls_event(&ui, tap(type));
+  CHECK(shown(&ui, "Dipole") != NULL, "a tap still cycles on, round to Dipole");
 }
 
 static unsigned square_pixels(void) {  // the cursor's square, inside the chart's area
@@ -856,6 +882,7 @@ int main(void) {
   the_headline();
   the_trim_advice();
   the_type_is_per_preset();
+  the_type_starts_by_band();
   the_widest_advice_fits();
   a_one_frequency_band_graphs_its_sweep();
   the_cursor();
