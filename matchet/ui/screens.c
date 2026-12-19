@@ -197,37 +197,43 @@ static void disc(int cx, int cy) {  // a filled circle, by rows
     gfx_fill(cx - half, cy + dy, 2 * half + 1, 1, disc_color);
   }
 }
-void draw_splash(void) {
-  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
-  const int r = 185 * SPLASH_SIZE / 824;  // the body's rounded corners
-  for (int row = 0; row < SPLASH_SIZE; row++) {
-    const int dy = row < r ? r - row : row >= SPLASH_SIZE - r ? row - (SPLASH_SIZE - r - 1) : 0;
-    int inset = 0;
-    while (inset < r && (r - inset) * (r - inset) + dy * dy > r * r) inset++;
-    if (!dy) inset = 0;
-    // icon.svg's gradient, #1b2a38 at the top to #0a1117 at the bottom
-    const int red = 0x1b + (0x0a - 0x1b) * row / SPLASH_SIZE, green = 0x2a + (0x11 - 0x2a) * row / SPLASH_SIZE,
-              blue = 0x38 + (0x17 - 0x38) * row / SPLASH_SIZE;
-    gfx_fill(SPLASH_X + inset, SPLASH_ICON_Y + row, SPLASH_SIZE - 2 * inset, 1, COLOR_RGB565(red, green, blue));
+// The icon's body: a rounded square `inset` px inside the 160-px one, by rows.
+static void splash_body(int inset, color_t color) {
+  const int size = SPLASH_SIZE - 2 * inset, r = 185 * SPLASH_SIZE / 824 - inset;
+  for (int row = 0; row < size; row++) {
+    const int dy = row < r ? r - row : row >= size - r ? row - (size - r - 1) : 0;
+    int in = 0;
+    while (in < r && (r - in) * (r - in) + dy * dy > r * r) in++;
+    if (!dy) in = 0;
+    gfx_fill(SPLASH_X + inset + in, SPLASH_ICON_Y + inset + row, size - 2 * in, 1, color);
   }
-  // The trace, 56 px wide in icon.svg: the steps down, then the curve up out of the dip.
-  static const int16_t steps[][2] = {{160, 260}, {280, 260}, {280, 390}, {400, 390}, {400, 520}, {512, 520}, {512, 650}};
-  disc_color = COLOR_ICON_TRACE;
-  disc_r = 28 * SPLASH_SIZE / 824;
-  for (unsigned i = 0; i + 1 < sizeof steps / sizeof steps[0]; i++)
-    gfx_line_each(splash_x(steps[i][0]), splash_y(steps[i][1]), splash_x(steps[i + 1][0]), splash_y(steps[i + 1][1]), disc);
-  int px = splash_x(512), py = splash_y(650);
-  for (int k = 1; k <= 32; k++) {  // C 620 650 680 260 864 260, from 512 650
+}
+// One of icon.svg's cubic curves (in its own units), drawn with the round brush in 32 straight pieces.
+static void splash_curve(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3) {
+  int px = splash_x(x0), py = splash_y(y0);
+  for (int k = 1; k <= 32; k++) {
     const float u = (float)k / 32, v = 1 - u;
-    const float x = v * v * v * 512 + 3 * v * v * u * 620 + 3 * v * u * u * 680 + u * u * u * 864;
-    const float y = v * v * v * 650 + 3 * v * v * u * 650 + 3 * v * u * u * 260 + u * u * u * 260;
+    const float x = v * v * v * x0 + 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u * x3;
+    const float y = v * v * v * y0 + 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u * y3;
     const int nx = splash_x((int)(x + 0.5f)), ny = splash_y((int)(y + 0.5f));
     gfx_line_each(px, py, nx, ny, disc);
     px = nx;
     py = ny;
   }
-  disc_color = COLOR_MATCH;  // the match
-  disc_r = 70 * SPLASH_SIZE / 824;
+}
+void draw_splash(void) {
+  gfx_fill(0, 0, SCREEN_W, SCREEN_H, COLOR_BLACK);
+  splash_body(0, COLOR_ICON_EDGE);  // icon.svg's thin edge, so the near-black body shows on the black screen
+  splash_body(1, COLOR_ICON_BODY);
+  // The M, 72 px wide in icon.svg: M230 790 V270 C390 270 440 660 512 660 C584 660 634 270 794 270 V790
+  disc_color = COLOR_ICON_TRACE;
+  disc_r = 36 * SPLASH_SIZE / 824;
+  gfx_line_each(splash_x(230), splash_y(790), splash_x(230), splash_y(270), disc);
+  splash_curve(230, 270, 390, 270, 440, 660, 512, 660);
+  splash_curve(512, 660, 584, 660, 634, 270, 794, 270);
+  gfx_line_each(splash_x(794), splash_y(270), splash_x(794), splash_y(790), disc);
+  disc_color = COLOR_ICON_DOT;  // the match
+  disc_r = 62 * SPLASH_SIZE / 824;
   disc(SPLASH_DOT_X, SPLASH_DOT_Y);
   const char *name = "Matchet";
   gfx_text((SCREEN_W - gfx_text_width(name, &font_body)) / 2, SPLASH_ICON_Y + SPLASH_SIZE + 16, name, &font_body, COLOR_WHITE);

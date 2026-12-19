@@ -310,8 +310,13 @@ static void power_on_screen(void) {
   draw_splash();
   CHECK(sim_check(why, sizeof why), "the power-on screen fits (%s)", why);
   CHECK(drawn("Matchet") != NULL, "it names Matchet");
-  CHECK(sim_pixel(SPLASH_DOT_X, SPLASH_DOT_Y) == COLOR_MATCH, "the orange match dot");
-  CHECK(sim_pixel(SCREEN_W / 2, SPLASH_ICON_Y + 4) != COLOR_BLACK, "the icon's body");
+  // The M icon (icon.svg, 2026-12-19): a cyan dot at the bottom of the M's V, green legs, and the body
+  // showing between the M's two peaks (the middle dips; it isn't a bar across the top).
+  CHECK(sim_pixel(SPLASH_DOT_X, SPLASH_DOT_Y) == COLOR_ICON_DOT, "the cyan match dot");
+  CHECK(sim_pixel(65, 143) == COLOR_ICON_TRACE, "the M's left leg (icon.svg 230, 530)");
+  CHECK(sim_pixel(174, 143) == COLOR_ICON_TRACE, "the M's right leg (icon.svg 794, 530)");
+  CHECK(sim_pixel(SCREEN_W / 2, 98) == COLOR_ICON_BODY, "between the M's peaks (icon.svg 512, 300)");
+  CHECK(sim_pixel(SCREEN_W / 2, SPLASH_ICON_Y + 4) == COLOR_ICON_BODY, "the icon's body");
 }
 
 int main(void) {

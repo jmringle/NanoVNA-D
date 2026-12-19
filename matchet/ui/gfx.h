@@ -28,9 +28,12 @@ typedef uint16_t color_t;  // RGB565, red in the top bits (firmware/lcd_map.h sw
 #define COLOR_OK   COLOR_RGB565(255, 200, 0)
 #define COLOR_POOR COLOR_RGB565(255, 80, 60)
 #define COLOR_BAND COLOR_RGB565(34, 211, 238)     // the band's edges on the charts: cyan, as the app (user 2026-12-17)
-// Matchet's icon (Radio repo, matchet/packaging/icon.svg): its trace and the match.
-#define COLOR_ICON_TRACE COLOR_RGB565(247, 197, 49)
-#define COLOR_MATCH COLOR_RGB565(255, 106, 43)
+// Matchet's icon (Radio repo, matchet/packaging/icon.svg, the M of 2026-12-19): its body and edge, the M's
+// neon green trace and the cyan match dot.
+#define COLOR_ICON_BODY  COLOR_RGB565(7, 11, 7)
+#define COLOR_ICON_EDGE  COLOR_RGB565(29, 58, 26)
+#define COLOR_ICON_TRACE COLOR_RGB565(57, 255, 20)
+#define COLOR_ICON_DOT   COLOR_RGB565(34, 211, 238)
 
 // A 1-bit font (tools/font_from_ttf.py): `count` glyphs from character `first`, each `widths[i]` pixels
 // wide and `height` rows of `stride` bytes, the leftmost pixel in bit 7 of a row's first byte.

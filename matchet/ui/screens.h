@@ -171,8 +171,8 @@ void draw_battery(int16_t mv);  // Home's title line
 // The power-on screen: Matchet's icon, drawn from its shapes (packaging/icon.svg, 824 px body to 160), and
 // its name.
 #define SPLASH_ICON_Y 60
-#define SPLASH_DOT_X 120  // the match: icon.svg's 512, 680
-#define SPLASH_DOT_Y 173
+#define SPLASH_DOT_X 120  // the match: icon.svg's 512, 660
+#define SPLASH_DOT_Y 168
 void draw_splash(void);
 void format_mhz(char *out, size_t size, uint32_t hz);  // 6785500 is "6.7855", 108000000 is "108"
 
