@@ -145,6 +145,19 @@ static unsigned chart(unsigned preset, const char *folder) {
   for (unsigned i = 0; i < TUNE_POINTS; i++) { none[i][0] = 1.0f; none[i][1] = 0.0f; }
   controls_sweep(&ui, (const float (*)[2])none, TUNE_POINTS);
   snprintf(name, sizeof name, "chart-%02u-open", preset); shot(&ui, folder, name); shots++;
+  // The Field view: its button focused, then each color and no reading (every point the same SWR)
+  ui.focus = CHART_FOCUS_FIELD;
+  snprintf(name, sizeof name, "chart-%02u-field-button", preset); shot(&ui, folder, name); shots++;
+  press(&ui);
+  static const struct { float swr; const char *kind; } fields[] = {{1.2f, "good"}, {2.5f, "close"}, {5.0f, "high"}, {-1, "none"}};
+  for (unsigned f = 0; f < sizeof fields / sizeof fields[0]; f++) {
+    for (unsigned i = 0; i < TUNE_POINTS; i++) {
+      none[i][0] = fields[f].swr < 0 ? 0.0f / 0.0f : (fields[f].swr - 1.0f) / (fields[f].swr + 1.0f);
+      none[i][1] = fields[f].swr < 0 ? 0.0f / 0.0f : 0.0f;
+    }
+    controls_sweep(&ui, (const float (*)[2])none, TUNE_POINTS);
+    snprintf(name, sizeof name, "field-%02u-%s", preset, fields[f].kind); shot(&ui, folder, name); shots++;
+  }
   return shots;
 }
 

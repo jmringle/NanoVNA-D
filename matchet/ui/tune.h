@@ -36,6 +36,10 @@ void format_length(char *out, size_t size, unsigned inch_tenths);
 void tune_graph_range(uint32_t start, uint32_t stop, uint32_t low, uint32_t high, uint32_t *from, uint32_t *to);
 dip_side_t tune_side(uint32_t hz, uint32_t low, uint32_t high);                      // edges are in the band
 bool format_swr(char *out, size_t size, float swr);  // "1.35", ">10"; false and "" if it isn't a reading
+// Good, close or high (user 2026-12-19): under 1.5, under 4 (at 3:1 most tuners still match), 4 and over, on
+// the SWR as format_swr shows it, so the color never disagrees with the number. Off the scale: high.
+typedef enum { SWR_NONE, SWR_GOOD, SWR_CLOSE, SWR_HIGH } swr_zone_t;
+swr_zone_t swr_zone(float swr);
 // The 2:1 span: around the best SWR, the points at 2.0 or less, and past them where a straight line to the
 // next point crosses 2.0. A sweep end or a point that isn't a reading ends it there: open (it's at least that).
 typedef struct { bool found; uint32_t low, high; bool low_open, high_open; } span_t;

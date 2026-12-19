@@ -19,8 +19,8 @@ ifneq ($(MATCHET_VERSION),)
   SIM_VERSION = -DMATCHET_VERSION=\"$(MATCHET_VERSION)\"
 endif
 
-.PHONY: test sim-test tables-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test port2-test cable-test sweep-test jog-test redraw-test fast-math-test sim
-test: tables-test sim-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test port2-test cable-test sweep-test jog-test redraw-test fast-math-test
+.PHONY: test sim-test tables-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test port2-test cable-test sweep-test jog-test redraw-test fast-math-test field-test sim
+test: tables-test sim-test controls-test lcd-map-test wizard-test tune-test chart-test check-test transformer-test port2-test cable-test sweep-test jog-test redraw-test field-test fast-math-test
 
 tables-test:
 	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_tables tests/test_tables.c restricted.c tables.c && $(OUT)/test_tables
@@ -36,6 +36,9 @@ wizard-test:
 
 tune-test:
 	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_tune tests/test_tune.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_tune
+
+field-test:
+	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_field tests/test_field.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_field
 
 chart-test:
 	mkdir -p $(OUT) && $(CC) $(CFLAGS) -o $(OUT)/test_chart tests/test_chart.c sim/sim.c $(UI) $(LDLIBS) && $(OUT)/test_chart
@@ -67,7 +70,7 @@ sweep-test:
 fast-math-test:
 	mkdir -p $(OUT)/fast-math
 	cd $(OUT)/fast-math && $(CC) $(CFLAGS) -ffast-math -c $(addprefix $(CURDIR)/,$(UI))
-	for t in tune chart check transformer port2 cable sweep redraw controls wizard; do \
+	for t in tune chart field check transformer port2 cable sweep redraw controls wizard; do \
 	  $(CC) $(CFLAGS) -o $(OUT)/fast-math/test_$$t tests/test_$$t.c sim/sim.c $(OUT)/fast-math/*.o $(LDLIBS) || exit 1; \
 	  echo "fast math:"; $(OUT)/fast-math/test_$$t || exit 1; \
 	done

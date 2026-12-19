@@ -128,10 +128,17 @@ static void on_list(ui_state_t *ui, ui_event_t e) {
     unsigned row = list_row(ui);
     move(&row, e.kind, PRESET_COUNT);
     set_list_row(ui, row);
+    ui->list_top = (uint8_t)preset_list_fit(ui->list_top, row);
   }
   if (e.kind == UI_TOUCH) {
-    const preset_list_t list = {.selected = ui->selected, .back = ui->list_back};
+    const preset_list_t list = {.selected = ui->selected, .back = ui->list_back, .top = ui->list_top};
     int row = preset_list_row_at(&list, e.x, e.y);
+    if (row == PRESET_LIST_ABOVE || row == PRESET_LIST_BELOW) {  // page; the highlight to the first row shown
+      unsigned lit;
+      ui->list_top = (uint8_t)preset_list_page(preset_list_fit(ui->list_top, list_row(ui)), row == PRESET_LIST_BELOW, &lit);
+      set_list_row(ui, lit);
+      return;
+    }
     if (row < 0) return;
     set_list_row(ui, (unsigned)row);
   }
@@ -244,8 +251,22 @@ static void on_detail(ui_state_t *ui, ui_event_t e) {
 // antenna type, and Back returns to their setup.
 static void on_chart(ui_state_t *ui, ui_event_t e) {
   const bool any = ui->screen == SCREEN_SWEEP;
-  const unsigned last = any ? CHART_FOCUS_SWITCH : CHART_FOCUS_TYPE;
+  const unsigned last = any ? CHART_FOCUS_SWITCH : CHART_FOCUS_FIELD;  // Field: a band's only
   if (e.kind == UI_TOUCH) {
+    // A tap on the SWR graph puts the cursor on the point nearest it (not the Smith chart: a spot there
+    // isn't a frequency), and gives the jog back to the cursor.
+    uint32_t start, stop, from, to, hz;
+    if (any) { start = from = ui->sweep.start; stop = to = ui->sweep.stop; }
+    else {
+      const preset_t *p = &presets[ui->selected];
+      start = p->start; stop = p->stop;
+      tune_graph_range(p->start, p->stop, p->low, p->high, &from, &to);
+    }
+    if (!ui->smith && ui->tune.count >= 2 && chart_tap_hz(e.x, e.y, from, to, &hz)) {
+      ui->tune.cursor = tune_nearest(start, stop, ui->tune.count, hz);
+      ui->focus = CHART_FOCUS_CURSOR;
+      return;
+    }
     int b = chart_button_at(e.x, e.y);
     if (b < 0 || (unsigned)b > last) return;
     ui->focus = (unsigned)b;
@@ -274,6 +295,7 @@ static void on_chart(ui_state_t *ui, ui_event_t e) {
     case CHART_FOCUS_TYPE:  // the next type; stays focused, so presses go round
       if (ui->selected < ANTENNA_PRESETS) ui->antenna[ui->selected] = (uint8_t)((ui->antenna[ui->selected] + 1) % ANTENNA_TYPES);
       break;
+    case CHART_FOCUS_FIELD: ui->screen = SCREEN_FIELD; break;  // the same sweep and cursor, drawn big
     default:
       if (!any) { show_detail(ui); break; }
       if (ui->ops->stop) ui->ops->stop();  // any range can reach far outside the bands: no more sweeps of it
@@ -281,6 +303,14 @@ static void on_chart(ui_state_t *ui, ui_event_t e) {
       ui->focus = SWEEP_FOCUS_CHART;
       break;
   }
+}
+
+// The Field view: a press or a tap anywhere goes back to the Chart, Field still focused; turning does nothing
+// (a knob nudged in a pocket mustn't leave it).
+static void on_field(ui_state_t *ui, ui_event_t e) {
+  if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
+  ui->screen = SCREEN_CHART;
+  ui->focus = CHART_FOCUS_FIELD;
 }
 
 // Antenna Check: sweep each band of the set in turn (one finished sweep each), then stay on the last.
@@ -434,10 +464,12 @@ static void on_sweep_setup(ui_state_t *ui, ui_event_t e) {
     return;
   }
   if (e.kind == UI_TOUCH) {
-    int at = sweep_setup_touch_at(e.x, e.y);
+    int by;
+    int at = sweep_setup_touch_at(e.x, e.y, &by);
     if (at < 0) return;
     ui->focus = (unsigned)at;
-    if (at <= SWEEP_STEP) { sweep_turn(&ui->sweep, (unsigned)at, 1); return; }
+    // A row: - or + steps it as tilting does; elsewhere on it, it's only lit, for the jog.
+    if (at <= SWEEP_STEP) { if (by) sweep_turn(&ui->sweep, (unsigned)at, by); return; }
   }
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
   if (ui->focus < SWEEP_STEP) ui->focus++;
@@ -460,7 +492,7 @@ bool controls_sweep_range(const ui_state_t *ui, uint32_t *start, uint32_t *stop)
   if (ui->screen == SCREEN_TRANSFORMER) { *start = TRANSFORMER_START; *stop = TRANSFORMER_STOP; return true; }
   if (ui->screen == SCREEN_CABLE) { *start = CABLE_START; *stop = cable_stop(ui->cable.coax, ui->cable.longest); return true; }
   const preset_t *p;
-  if (ui->screen == SCREEN_CHART) p = &presets[ui->selected < PRESET_COUNT ? ui->selected : 0];
+  if (ui->screen == SCREEN_CHART || ui->screen == SCREEN_FIELD) p = &presets[ui->selected < PRESET_COUNT ? ui->selected : 0];
   else if (ui->screen == SCREEN_CHECK && ui->check.at < ui->check.count) p = &presets[ui->check.preset[ui->check.at]];
   else if (ui->screen == SCREEN_CHECK && ui->check.count) p = &presets[ui->check.preset[ui->check.count - 1]];  // stays on the last
   else return false;
@@ -497,7 +529,7 @@ void controls_sweep(ui_state_t *ui, const float (*gamma)[2], unsigned count) {
     memcpy(ui->tune.gamma, gamma, ui->tune.count * sizeof ui->tune.gamma[0]);
     return;
   }
-  if (ui->screen != SCREEN_CHART && ui->screen != SCREEN_SWEEP) return;  // not sweeping
+  if (ui->screen != SCREEN_CHART && ui->screen != SCREEN_FIELD && ui->screen != SCREEN_SWEEP) return;  // not sweeping
   if (count > TUNE_POINTS) count = TUNE_POINTS;
   const bool first = ui->tune.count == 0;
   for (unsigned i = 0; i < count; i++) { ui->tune.gamma[i][0] = gamma[i][0]; ui->tune.gamma[i][1] = gamma[i][1]; }
@@ -587,7 +619,7 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
   if (ui->selected >= PRESET_COUNT) ui->selected = 0;
   const bool wizard = ui->screen == SCREEN_CAL_SLOT || ui->screen == SCREEN_CAL_RANGE || ui->screen == SCREEN_CAL_STEP ||
                       ui->screen == SCREEN_CAL_DONE;
-  const bool sweeps = ui->screen == SCREEN_CHART || ui->screen == SCREEN_CHECK ||
+  const bool sweeps = ui->screen == SCREEN_CHART || ui->screen == SCREEN_FIELD || ui->screen == SCREEN_CHECK ||
                       ui->screen == SCREEN_CHECK_MENU ||
                       ui->screen == SCREEN_TRANSFORMER_SETUP || ui->screen == SCREEN_TRANSFORMER ||
                       ui->screen == SCREEN_CABLE_SETUP || ui->screen == SCREEN_CABLE ||
@@ -612,6 +644,7 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
     case SCREEN_CABLE:         on_cable_result(ui, e); break;
     case SCREEN_SWEEP_SETUP:   on_sweep_setup(ui, e); break;
     case SCREEN_SWEEP:         on_chart(ui, e); break;
+    case SCREEN_FIELD:         on_field(ui, e); break;
   }
 }
 
@@ -625,7 +658,7 @@ void controls_draw(const ui_state_t *ui) {
                                  draw_menu("Settings", labels, settings_buttons(ui, ids, labels), ui->focus); } break;
     case SCREEN_DFU_ASK:       draw_dfu_ask(ui->focus); break;
     case SCREEN_CHECK_MENU:    draw_menu("Check all bands", check_menu_labels, CHECK_MENU_BACK + 1, ui->focus); break;
-    case SCREEN_PRESETS:       { const preset_list_t list = {.selected = ui->selected, .back = ui->list_back};
+    case SCREEN_PRESETS:       { const preset_list_t list = {.selected = ui->selected, .back = ui->list_back, .top = ui->list_top};
                                  draw_preset_list(&list); } break;
     case SCREEN_PRESET_DETAIL: draw_preset_detail(ui->selected, ui->focus, can_tune(ui), can_calibrate(ui)); break;
     case SCREEN_CAL_RANGE:     { cal_slot_t slot; draw_cal_range(ui->selected, ui->focus, focused_slot(ui, &slot)); } break;
@@ -642,5 +675,6 @@ void controls_draw(const ui_state_t *ui) {
     case SCREEN_CABLE:         draw_cable(ui); break;
     case SCREEN_SWEEP_SETUP:   draw_sweep_setup(ui); break;
     case SCREEN_SWEEP:         draw_chart(ui); break;
+    case SCREEN_FIELD:         draw_field(ui); break;
   }
 }

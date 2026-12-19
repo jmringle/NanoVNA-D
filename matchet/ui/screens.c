@@ -22,11 +22,14 @@ static color_t ink(bool selected, color_t usual) { return selected ? COLOR_ON_SE
 #define LINE_H 22
 #define BUTTON_H 32
 // Buttons: 0 and 1 along the bottom, 2 the width of both just above them, or 3 and 4 there side by side;
-// 5, 6 and 7 three along the bottom (Charts); 8 the full width above 3 and 4 (a preset's Calibrate).
-static const struct { int x, y, w; } buttons[8] = {
+// 5, 6 and 7 three along the bottom (Charts over any range, the wizard's THRU step); 8 the full width above 3
+// and 4 (a preset's Calibrate); 8 to 11 four along the bottom (a band's Chart: Back, the switch, the type,
+// Field; "Vertical", the widest label, is 52 px).
+static const struct { int x, y, w; } buttons[12] = {
   {8, SCREEN_H - 40, 108}, {124, SCREEN_H - 40, 108}, {8, SCREEN_H - 80, 224},
   {8, SCREEN_H - 80, 108}, {124, SCREEN_H - 80, 108},
   {4, SCREEN_H - 40, 74}, {83, SCREEN_H - 40, 74}, {162, SCREEN_H - 40, 74},
+  {4, SCREEN_H - 40, 55}, {63, SCREEN_H - 40, 55}, {122, SCREEN_H - 40, 55}, {181, SCREEN_H - 40, 55},
 };
 
 // Redrawing the same screen (screens_keep): each part (a title, a row, a button, a block of notes) has a
@@ -66,9 +69,37 @@ static void title(const char *text) {
 
 static unsigned list_rows(void) { return (SCREEN_H - TITLE_H) / ROW_H; }
 
-// The first row shown: the list scrolls just enough to keep the highlighted one on screen.
-static unsigned list_top(unsigned row) {
-  return row < list_rows() ? 0 : row - list_rows() + 1;
+// The list's rows: Back, then the presets. Scrolled, the first row on screen is "More above"; with more below,
+// the last is "More below" (user 2026-12-19: touch pages the list, as tapping a row opens it). `content`: the
+// rows of the list shown between them, from `top`.
+#define LIST_ALL (PRESET_COUNT + 1)
+static void list_layout(unsigned top, bool *up, bool *down, unsigned *content) {
+  *up = top > 0;
+  const unsigned avail = list_rows() - *up;
+  *down = top + avail < LIST_ALL;
+  *content = avail - *down;
+}
+// The most a page can scroll: the last row at the bottom, under More above.
+static unsigned list_max_top(void) { return LIST_ALL > list_rows() ? LIST_ALL - (list_rows() - 1) : 0; }
+
+unsigned preset_list_fit(unsigned top, unsigned lit) {
+  if (top > list_max_top()) top = list_max_top();
+  if (lit < top) top = lit;
+  for (;;) {
+    bool up, down;
+    unsigned content;
+    list_layout(top, &up, &down, &content);
+    if (lit < top + content || top >= list_max_top()) return top;
+    top++;
+  }
+}
+
+unsigned preset_list_page(unsigned top, bool down, unsigned *lit) {
+  const unsigned page = list_rows() - 2;  // the rows between the two More rows
+  top = down ? top + page : top > page ? top - page : 0;
+  if (top > list_max_top()) top = list_max_top();
+  *lit = top ? top : 1;  // the first preset shown (never Back: the jog carries on down the presets)
+  return preset_list_fit(top, *lit);
 }
 
 static unsigned highlighted_row(const preset_list_t *list) {
@@ -80,32 +111,46 @@ static void arrow(int x, int y, bool down) {
   for (int i = 0; i < 5; i++) gfx_fill(x + i, y + (down ? i : 4 - i), 9 - 2 * i, 1, COLOR_WHITE);
 }
 
-// The preset list: a title, the Back row, then one row per preset. At the title line's right end, an arrow
-// up when rows are scrolled off the top and down when more are below (the last part).
+// What's on screen row `shown` (0 under the title): a list row, or PRESET_LIST_ABOVE or _BELOW.
+static int list_slot(unsigned top, unsigned shown) {
+  bool up, down;
+  unsigned content;
+  list_layout(top, &up, &down, &content);
+  if (up && shown == 0) return PRESET_LIST_ABOVE;
+  if (down && shown == list_rows() - 1) return PRESET_LIST_BELOW;
+  const unsigned r = top + shown - up;
+  return r < LIST_ALL ? (int)r : -1;
+}
+
+// The preset list: a title, the Back row, then one row per preset, with More above and More below rows (an
+// arrow and the words) to page it by touch.
 void draw_preset_list(const preset_list_t *list) {
   clear_screen();
   title("Presets");
-  const unsigned lit = highlighted_row(list), top = list_top(lit);
-  const bool up = top > 0, down = top + list_rows() < PRESET_COUNT + 1;
-  if (part_changed(PARTS - 1, sig_num(sig_num(SIG_START, up), down))) {
-    gfx_fill(SCREEN_W - 40, 0, 40, TITLE_H, COLOR_BLACK);
-    if (up) arrow(SCREEN_W - 34, 11, false);
-    if (down) arrow(SCREEN_W - 15, 11, true);
-  }
+  const unsigned lit = highlighted_row(list), top = preset_list_fit(list->top, lit);
   for (unsigned shown = 0; shown < list_rows() && 1 + shown < PARTS; shown++) {  // parts 1 ...: the rows on screen
-    const unsigned r = top + shown;
-    const char *name = r >= PRESET_COUNT + 1 ? "" : r ? presets[r - 1].name : "Back";
-    if (!part_changed(1 + shown, sig_num(sig_text(SIG_START, name), r == lit))) continue;
-    const int y = TITLE_H + (int)shown * ROW_H;
-    gfx_fill(0, y, SCREEN_W, ROW_H, r == lit ? COLOR_SELECTED : COLOR_BLACK);
-    gfx_text(8, y + (ROW_H - font_body.height) / 2, name, &font_body, ink(r == lit, r ? COLOR_WHITE : COLOR_BAND));
+    const int r = list_slot(top, shown);
+    const bool more = r == PRESET_LIST_ABOVE || r == PRESET_LIST_BELOW;
+    const char *name = more ? (r == PRESET_LIST_ABOVE ? "More above" : "More below")
+                            : r < 0 ? "" : r ? presets[r - 1].name : "Back";
+    const bool is_lit = r >= 0 && (unsigned)r == lit;
+    if (!part_changed(1 + shown, sig_num(sig_text(SIG_START, name), is_lit))) continue;
+    const int y = TITLE_H + (int)shown * ROW_H, ty = y + (ROW_H - font_body.height) / 2;
+    gfx_fill(0, y, SCREEN_W, ROW_H, is_lit ? COLOR_SELECTED : COLOR_BLACK);
+    if (more) {
+      arrow(8, y + (ROW_H - 5) / 2, r == PRESET_LIST_BELOW);
+      gfx_text(24, ty, name, &font_body, COLOR_BAND);
+      continue;
+    }
+    gfx_text(8, ty, name, &font_body, ink(is_lit, r ? COLOR_WHITE : COLOR_BAND));
   }
 }
 
 int preset_list_row_at(const preset_list_t *list, int x, int y) {
   if (x < 0 || x >= SCREEN_W || y < TITLE_H || y >= SCREEN_H) return -1;
-  const unsigned shown = (unsigned)(y - TITLE_H) / ROW_H, r = list_top(highlighted_row(list)) + shown;
-  return r < PRESET_COUNT + 1 && shown < list_rows() ? (int)r : -1;
+  const unsigned shown = (unsigned)(y - TITLE_H) / ROW_H;
+  if (shown >= list_rows()) return -1;
+  return list_slot(preset_list_fit(list->top, highlighted_row(list)), shown);
 }
 
 // Home and the check menu: full-width buttons down the screen.
@@ -289,6 +334,12 @@ static void button(int which, const char *label, bool focused) {
 // A button as a part (screens_keep): drawn only when its label or focus changed.
 static void part_button(unsigned part, int which, const char *label, bool focused) {
   if (part_changed(part, sig_num(sig_num(sig_text(SIG_START, label), focused), which))) button(which, label, focused);
+}
+
+// Good, close or high (tune.h swr_zone): green, yellow or red text. No reading: white.
+static color_t zone_color(float swr) {
+  const swr_zone_t z = swr_zone(swr);
+  return z == SWR_GOOD ? COLOR_GOOD : z == SWR_CLOSE ? COLOR_OK : z == SWR_HIGH ? COLOR_POOR : COLOR_WHITE;
 }
 
 static bool on_button(int which, int x, int y) {
@@ -529,13 +580,21 @@ void draw_dfu(void) {
 // Scratch for drawing a whole screen: static, as the NanoVNA's sweep thread has a small stack,
 // and shared, as RAM is short and one screen draws at a time.
 static union { chart_view_t chart; check_view_t check; transformer_view_t transformer;
-                cable_view_t cable; echo_view_t echo; } scratch;
+                cable_view_t cable; echo_view_t echo; field_view_t field; } scratch;
 
 // Charts.
 static int chart_x(uint32_t from, uint32_t to, uint32_t hz) {
   if (hz < from) hz = from;
   if (hz > to) hz = to;
   return CHART_LEFT + (int)(((uint64_t)(hz - from) * (uint64_t)(CHART_RIGHT - CHART_LEFT) + (to - from) / 2) / (to - from));
+}
+
+bool chart_tap_hz(int x, int y, uint32_t from, uint32_t to, uint32_t *hz) {
+  if (x < CHART_LEFT - 8 || x > CHART_RIGHT + 8 || y < CHART_TOP - 8 || y > CHART_BOTTOM + 8 || to <= from) return false;
+  if (x < CHART_LEFT) x = CHART_LEFT;
+  if (x > CHART_RIGHT) x = CHART_RIGHT;
+  *hz = from + (uint32_t)(((uint64_t)(x - CHART_LEFT) * (to - from) + (CHART_RIGHT - CHART_LEFT) / 2) / (CHART_RIGHT - CHART_LEFT));
+  return true;
 }
 
 int chart_band_x(unsigned preset, uint32_t hz) {
@@ -594,7 +653,7 @@ static color_t chart_behind(int x, int y) {
   if (bar_x0 && y >= BAR_Y && y < BAR_Y + BAR_H && x >= bar_x0 && x <= bar_x1) return COLOR_GOOD;
   if (v->smith || x < CHART_LEFT || x > CHART_RIGHT || y < CHART_TOP || y > CHART_BOTTOM) return COLOR_BLACK;
   if (y >= chart_swr_y(1.5f, v->top)) return COLOR_ZONE_GOOD;
-  if (y >= chart_swr_y(3.0f, v->top)) return COLOR_ZONE_OK;
+  if (y >= chart_swr_y(4.0f, v->top)) return COLOR_ZONE_OK;
   return COLOR_ZONE_POOR;
 }
 
@@ -612,7 +671,7 @@ static void chart_grid(const chart_view_t *v, bool zones) {
     gfx_circle(SMITH_X, SMITH_Y, SMITH_R / 3, band);                         // SWR 2: |gamma| 1/3
     return;
   }
-  const int good = chart_swr_y(1.5f, v->top), ok = chart_swr_y(3.0f, v->top), w = CHART_RIGHT - CHART_LEFT + 1;
+  const int good = chart_swr_y(1.5f, v->top), ok = chart_swr_y(4.0f, v->top), w = CHART_RIGHT - CHART_LEFT + 1;
   if (zones) {
     gfx_fill(CHART_LEFT, good, w, CHART_BOTTOM - good + 1, COLOR_ZONE_GOOD);
     gfx_fill(CHART_LEFT, ok, w, good - ok, COLOR_ZONE_OK);
@@ -804,7 +863,7 @@ void chart_view(const ui_state_t *ui, chart_view_t *v) {
       format_hz(hz, sizeof hz, tune_hz(start, stop, v->count, dip.index));
       put(&q, end, hz);
     }
-    chart_slot(&v->slot[2], 4, 26, line, &font_body, dip.swr < 1.5f ? COLOR_GOOD : dip.swr <= 3.0f ? COLOR_OK : COLOR_POOR);
+    chart_slot(&v->slot[2], 4, 26, line, &font_body, zone_color(dip.swr));
     if (t->cursor >= v->count) return;
     q = line;
     put(&q, end, "Cursor ");
@@ -833,7 +892,7 @@ void chart_view(const ui_state_t *ui, chart_view_t *v) {
     put_khz(&q, end, tune_hz(p->start, p->stop, v->count, dip.index));
   }
   chart_slot(&v->slot[2], 4, 26, line, &font_body, COLOR_WHITE);
-  chart_slot(&v->slot[3], 4, 50, value, &font_big, dip.swr < 1.5f ? COLOR_GOOD : dip.swr <= 3.0f ? COLOR_OK : COLOR_POOR);
+  chart_slot(&v->slot[3], 4, 50, value, &font_big, zone_color(dip.swr));
   const int x = 4 + gfx_text_width(value, &font_big) + 10;  // beside the value
   if (dip.swr >= 9.995f) {  // off the scale everywhere: no dip to trim to
     chart_slot(&v->slot[4], x, 52, "Check the", &font_body, COLOR_NOTICE);
@@ -882,10 +941,16 @@ void chart_view(const ui_state_t *ui, chart_view_t *v) {
 static const char *const antenna_names[ANTENNA_TYPES] = {"Dipole", "Vertical", "EFHW", "Other"};
 
 static void chart_buttons(const chart_view_t *v) {
-  button(5, "Back", v->focus == CHART_FOCUS_BACK);
-  button(6, v->smith ? "SWR" : "Smith", v->focus == CHART_FOCUS_SWITCH);
-  if (v->any) return;  // no band to trim toward: no antenna type
-  button(7, antenna_names[v->antenna < ANTENNA_TYPES ? v->antenna : 0], v->focus == CHART_FOCUS_TYPE);
+  const char *const sw = v->smith ? "SWR" : "Smith";
+  if (v->any) {  // no band: no antenna type to trim for, no Field view
+    button(5, "Back", v->focus == CHART_FOCUS_BACK);
+    button(6, sw, v->focus == CHART_FOCUS_SWITCH);
+    return;
+  }
+  button(8, "Back", v->focus == CHART_FOCUS_BACK);
+  button(9, sw, v->focus == CHART_FOCUS_SWITCH);
+  button(10, antenna_names[v->antenna < ANTENNA_TYPES ? v->antenna : 0], v->focus == CHART_FOCUS_TYPE);
+  button(11, "Field", v->focus == CHART_FOCUS_FIELD);
 }
 
 void draw_chart_view(const chart_view_t *before, const chart_view_t *now) {
@@ -960,10 +1025,82 @@ void draw_chart_update(const ui_state_t *ui, chart_view_t *shown, bool on_lcd) {
 }
 
 int chart_button_at(int x, int y) {
+  // A band's four (8 to 11) or any range's two (5, 6): Back and the switch start at the same x either way.
+  if (on_button(8, x, y)) return CHART_FOCUS_BACK;
+  if (on_button(9, x, y)) return CHART_FOCUS_SWITCH;
+  if (on_button(10, x, y)) return CHART_FOCUS_TYPE;
+  if (on_button(11, x, y)) return CHART_FOCUS_FIELD;
   if (on_button(5, x, y)) return CHART_FOCUS_BACK;
   if (on_button(6, x, y)) return CHART_FOCUS_SWITCH;
-  if (on_button(7, x, y)) return CHART_FOCUS_TYPE;
   return -1;
+}
+
+// The Field view's lines: the band and frequency, the restricted-band notice, the SWR, the word, how to leave.
+#define FIELD_WHERE_Y 8
+#define FIELD_NOTICE_Y 34
+#define FIELD_VALUE_Y ((SCREEN_H - font_big.height) / 2 - 12)
+#define FIELD_WORD_Y (FIELD_VALUE_Y + font_big.height + 14)
+#define FIELD_HINT_Y (SCREEN_H - 32)
+
+static void field_view(const ui_state_t *ui, field_view_t *v) {
+  const tune_t *t = &ui->tune;
+  const preset_t *p = &presets[ui->selected < PRESET_COUNT ? ui->selected : 0];
+  memset(v, 0, sizeof *v);
+  char *q = v->where, *end = v->where + sizeof v->where;
+  put(&q, end, p->name);
+  if (t->count < 2) { strcpy(v->word, "Sweeping..."); return; }  // SWR_NONE: black, no number
+  const unsigned cursor = t->cursor < t->count ? t->cursor : t->count / 2;
+  put(&q, end, " ");
+  put_khz(&q, end, tune_hz(p->start, p->stop, t->count, cursor));  // to the kHz, as the Chart's cursor line
+  const float swr = tune_swr(t->gamma[cursor]);
+  v->zone = (uint8_t)swr_zone(swr);
+  if (v->zone == SWR_NONE || !format_swr(v->value, sizeof v->value, swr)) {
+    v->zone = SWR_NONE;
+    v->value[0] = 0;
+    strcpy(v->word, "No reading");
+    return;
+  }
+  strcpy(v->word, v->zone == SWR_GOOD ? "GOOD" : v->zone == SWR_CLOSE ? "CLOSE" : "HIGH");
+}
+
+static color_t field_paper(uint8_t zone) {
+  return zone == SWR_GOOD ? COLOR_GOOD : zone == SWR_CLOSE ? COLOR_OK : zone == SWR_HIGH ? COLOR_POOR : COLOR_BLACK;
+}
+
+// One line, centered across, over its own strip of the background (an update repaints just that strip).
+static void field_line(int y, int h, const char *text, const font_t *font, uint8_t zone) {
+  gfx_fill(0, y, SCREEN_W, h, field_paper(zone));
+  if (text[0])
+    gfx_text((SCREEN_W - gfx_text_width(text, font)) / 2, y, text, font, zone == SWR_NONE ? COLOR_WHITE : COLOR_BLACK);
+}
+
+static void field_whole(const ui_state_t *ui, const field_view_t *v) {
+  gfx_fill(0, 0, SCREEN_W, SCREEN_H, field_paper(v->zone));
+  field_line(FIELD_WHERE_Y, font_body.height, v->where, &font_body, v->zone);
+  const preset_t *p = &presets[ui->selected < PRESET_COUNT ? ui->selected : 0];
+  uint32_t low, high;
+  if (restricted_overlap(p->start, p->stop, &low, &high))
+    field_line(FIELD_NOTICE_Y, font_body.height, "Restricted band: keep it brief", &font_body, v->zone);
+  field_line(FIELD_VALUE_Y, font_big.height, v->value, &font_big, v->zone);
+  field_line(FIELD_WORD_Y, font_body.height, v->word, &font_body, v->zone);
+  field_line(FIELD_HINT_Y, font_body.height, "Tap to go back", &font_body, v->zone);
+}
+
+void draw_field(const ui_state_t *ui) {
+  field_view(ui, &scratch.field);
+  field_whole(ui, &scratch.field);
+}
+
+void draw_field_update(const ui_state_t *ui, field_view_t *shown, bool on_lcd) {
+  field_view_t v;
+  field_view(ui, &v);
+  if (!on_lcd || v.zone != shown->zone) field_whole(ui, &v);  // a new color: all of it
+  else {
+    if (strcmp(v.where, shown->where)) field_line(FIELD_WHERE_Y, font_body.height, v.where, &font_body, v.zone);
+    if (strcmp(v.value, shown->value)) field_line(FIELD_VALUE_Y, font_big.height, v.value, &font_big, v.zone);
+    if (strcmp(v.word, shown->word)) field_line(FIELD_WORD_Y, font_body.height, v.word, &font_body, v.zone);
+  }
+  *shown = v;
 }
 
 // Antenna Check: the title, a row per band, Back and Again.
@@ -1001,7 +1138,7 @@ static void check_row(const check_view_t *v, unsigned i) {
   char value[8];
   const float swr = r->hundredths == 65535 ? TUNE_OFF_SCALE : (float)r->hundredths / 100.0f;
   format_swr(value, sizeof value, swr);
-  gfx_text(72, ty, value, &font_body, ink(f, swr < 1.5f ? COLOR_GOOD : swr <= 3.0f ? COLOR_OK : COLOR_POOR));
+  gfx_text(72, ty, value, &font_body, ink(f, zone_color(swr)));
   if (r->dip == CHECK_DIP_BELOW) gfx_text(128, ty, "low: shorten", &font_body, ink(f, COLOR_NOTICE));  // as Tune says it
   if (r->dip == CHECK_DIP_ABOVE) gfx_text(128, ty, "high: lengthen", &font_body, ink(f, COLOR_NOTICE));
 }
@@ -1064,6 +1201,19 @@ static void setup_part_row(int row, const char *label, const char *value, bool f
   if (part_changed(1 + (unsigned)row, sig_num(sig_text(sig_text(SIG_START, label), value), focused)))
     setup_row(row, label, value, focused);
 }
+// Home's chart setup: a row with - and + at its right end, each a 30-px touch zone (sweep_setup_touch_at).
+#define SWEEP_MINUS_X (SCREEN_W - 60)
+#define SWEEP_PLUS_X (SCREEN_W - 30)
+static void sweep_part_row(int row, const char *label, const char *value, bool focused) {
+  if (!part_changed(1 + (unsigned)row, sig_num(sig_text(sig_text(SIG_START, label), value), focused))) return;
+  // Its own row, the value nearer its label than other setups' (x 56, not 92): "2699.999 MHz" clears the -.
+  const int y = SETUP_ROW_Y + row * SETUP_ROW_H, ty = y + (SETUP_ROW_H - font_body.height) / 2;
+  gfx_fill(0, y, SCREEN_W, SETUP_ROW_H, focused ? COLOR_SELECTED : COLOR_BLACK);
+  gfx_text(8, ty, label, &font_body, ink(focused, COLOR_WHITE));
+  gfx_text(56, ty, value, &font_body, ink(focused, COLOR_WHITE));
+  gfx_text(SWEEP_MINUS_X + (30 - gfx_text_width("-", &font_body)) / 2, ty, "-", &font_body, ink(focused, COLOR_WHITE));
+  gfx_text(SWEEP_PLUS_X + (30 - gfx_text_width("+", &font_body)) / 2, ty, "+", &font_body, ink(focused, COLOR_WHITE));
+}
 static void setup_part_button(int which, const char *label, bool focused) { part_button(6 + (unsigned)which, which, label, focused); }
 // A block of notes, `lines` lines from y: true if it's to be drawn (cleared first when kept: what it said
 // may be gone).
@@ -1113,9 +1263,9 @@ void draw_sweep_setup(const ui_state_t *ui) {
   format_hz(step, sizeof step, sweep_step_hz(s->step));
   clear_screen();
   title("Chart: any range");
-  setup_part_row(SWEEP_START, "Start", start, ui->focus == SWEEP_START);
-  setup_part_row(SWEEP_STOP, "Stop", stop, ui->focus == SWEEP_STOP);
-  setup_part_row(SWEEP_STEP, "Step", step, ui->focus == SWEEP_STEP);
+  sweep_part_row(SWEEP_START, "Start", start, ui->focus == SWEEP_START);
+  sweep_part_row(SWEEP_STOP, "Stop", stop, ui->focus == SWEEP_STOP);
+  sweep_part_row(SWEEP_STEP, "Step", step, ui->focus == SWEEP_STEP);
   const int below = SETUP_ROW_Y + 3 * SETUP_ROW_H + 8;
   uint32_t low = 0, high = 0;
   const bool restricted = restricted_overlap(s->start, s->stop, &low, &high);
@@ -1129,10 +1279,13 @@ void draw_sweep_setup(const ui_state_t *ui) {
   setup_part_button(1, "Chart", ui->focus == SWEEP_FOCUS_CHART);
 }
 
-int sweep_setup_touch_at(int x, int y) {
+int sweep_setup_touch_at(int x, int y, int *by) {
+  *by = 0;
   if (on_button(0, x, y)) return SWEEP_FOCUS_BACK;
   if (on_button(1, x, y)) return SWEEP_FOCUS_CHART;
   if (x < 0 || x >= SCREEN_W || y < SETUP_ROW_Y || y >= SETUP_ROW_Y + 3 * SETUP_ROW_H) return -1;
+  if (x >= SWEEP_PLUS_X) *by = 1;
+  else if (x >= SWEEP_MINUS_X) *by = -1;
   return (y - SETUP_ROW_Y) / SETUP_ROW_H;
 }
 

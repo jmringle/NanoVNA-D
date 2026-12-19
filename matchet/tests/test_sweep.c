@@ -178,7 +178,8 @@ static void setup_screen(void) {
   CHECK(ui.sweep.start == 10000000, "Start up a 10 MHz step: 10 MHz (%u)", (unsigned)ui.sweep.start);
   CHECK(sweeps_asked == 0, "still nothing swept");
   touch_text(&ui, "Stop");
-  CHECK(ui.focus == SWEEP_STOP && ui.sweep.stop == 900000000, "a touch on Stop: lit and a step on (%u)", (unsigned)ui.sweep.stop);
+  CHECK(ui.focus == SWEEP_STOP && ui.sweep.stop == 899000000, "a touch on Stop: lit for the jog, no step (- and + step) (%u)",
+        (unsigned)ui.sweep.stop);
   CHECK(fits(&ui), "the setup fits");
   touch_text(&ui, "Back");
   CHECK(ui.screen == SCREEN_HOME && lit(&ui, "Chart"), "Back: Home, on Chart");
@@ -190,6 +191,47 @@ static void setup_screen(void) {
   ui.focus = SWEEP_STEP + 2;  // Chart: left of it is Back
   touch_text(&ui, "Back");
   CHECK(ui.screen == SCREEN_HOME && lit(&ui, "Chart"), "Back: Home, on Chart");
+}
+
+// The n-th text drawn that is exactly `text` (0: the first), or NULL.
+static const sim_text_t *nth(const ui_state_t *ui, const char *text, unsigned n) {
+  sim_clear();
+  controls_draw(ui);
+  for (unsigned i = 0; i < sim_text_count(); i++)
+    if (strcmp(sim_texts()[i].text, text) == 0 && n-- == 0) return &sim_texts()[i];
+  return NULL;
+}
+static void tap_text(ui_state_t *ui, const sim_text_t *t) {
+  if (t) controls_event(ui, (ui_event_t){.kind = UI_TOUCH, .x = t->x + t->w / 2, .y = t->y + t->h / 2});
+}
+
+// - and + at each value row's right end (user 2026-12-19: everything by touch as well as the jog): touch steps
+// down as well as up, as tilting does.
+static void minus_and_plus(void) {
+  ui_state_t ui = from_home(HOME_CHART);
+  CHECK(nth(&ui, "-", 2) && nth(&ui, "+", 2) && !nth(&ui, "+", 3), "- and + on each of Start, Stop and Step");
+  const sim_text_t *plus = nth(&ui, "+", 0), *start = shown(&ui, "Start");
+  CHECK(plus && start && plus->y == start->y && plus->x > SCREEN_W - 40, "at the right end of Start's row");
+  CHECK(plus && plus->w >= 6, "big enough to see");
+  tap_text(&ui, nth(&ui, "+", 0));
+  CHECK(ui.sweep.start == 1000000, "+ on Start: up a step, 1 MHz (%u)", (unsigned)ui.sweep.start);
+  tap_text(&ui, nth(&ui, "-", 0));
+  tap_text(&ui, nth(&ui, "-", 0));
+  CHECK(ui.sweep.start == SWEEP_MIN_HZ, "- on Start: down, to the limit (%u)", (unsigned)ui.sweep.start);
+  tap_text(&ui, nth(&ui, "-", 1));
+  CHECK(ui.sweep.stop == 899000000 && ui.focus == SWEEP_STOP, "- on Stop: down a step, Stop lit (%u)", (unsigned)ui.sweep.stop);
+  tap_text(&ui, nth(&ui, "+", 1));
+  CHECK(ui.sweep.stop == 900000000, "+ on Stop: back up");
+  tap_text(&ui, nth(&ui, "+", 2));
+  CHECK(sweep_step_hz(ui.sweep.step) == 10000000, "+ on Step: 10 MHz steps");
+  tap_text(&ui, nth(&ui, "-", 2));
+  CHECK(sweep_step_hz(ui.sweep.step) == 1000000, "- on Step: back to 1 MHz");
+  CHECK(fits(&ui), "the setup with - and + fits");
+  ui.focus = SWEEP_START;
+  CHECK(fits(&ui), "and with a row lit");
+  ui.sweep.start = SWEEP_MAX_HZ - SWEEP_GAP_HZ - 1000;  // the longest values: GHz in MHz, kHz digits
+  ui.sweep.stop = SWEEP_MAX_HZ - 1000;                  // ("2699.999 MHz": the simulator found it)
+  CHECK(fits(&ui), "the longest values don't run into the -");
 }
 
 static void setup_notes(void) {
@@ -272,6 +314,7 @@ int main(void) {
   the_arithmetic();
   home();
   setup_screen();
+  minus_and_plus();
   setup_notes();
   chart();
   if (failures) { printf("%d failed\n", failures); return 1; }

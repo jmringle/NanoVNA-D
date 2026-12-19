@@ -129,30 +129,31 @@ static void the_preset_list_shows_the_selection_and_scrolls_to_it(void) {
   CHECK(sim_check(why, sizeof why), "scrolled list: %s", why);
 }
 
-// Lit pixels in the title line's right end, left or right half: where the list's arrows go.
-static unsigned arrow_pixels(bool down) {
-  unsigned lit = 0;
-  for (int x = SCREEN_W - 40 + (down ? 20 : 0); x < SCREEN_W - 20 + (down ? 20 : 0); x++)
-    for (int y = 0; y < 28; y++) lit += sim_pixel(x, y) != COLOR_BLACK;
-  return lit;
-}
-
-// UI review 2026-12-15: a list longer than the screen shows which way there's more.
+// UI review 2026-12-15: a list longer than the screen shows which way there's more. Since 2026-12-19 (user:
+// everything by touch) as rows to tap, "More above" at the top and "More below" at the bottom, each with an
+// arrow, in place of the title line's arrows.
 static void the_preset_list_shows_which_way_there_is_more(void) {
   preset_list_t list = {.back = true};
   sim_clear();
   draw_preset_list(&list);
-  CHECK(arrow_pixels(true) > 0 && arrow_pixels(false) == 0, "at the top: more below only");
-  list = (preset_list_t){.selected = 12};  // the 14th row: two scrolled off the top, more below
+  const sim_text_t *below = find_text("More below");
+  CHECK(below && !find_text("More above"), "at the top: more below only");
+  CHECK(below && below->y + below->h > SCREEN_H - 26, "the bottom row");
+  list = (preset_list_t){.selected = 12};  // the 14th row: scrolled, more below
   sim_clear();
   draw_preset_list(&list);
-  CHECK(arrow_pixels(true) > 0 && arrow_pixels(false) > 0, "in the middle: both");
+  const sim_text_t *above = find_text("More above");
+  CHECK(above && find_text("More below"), "in the middle: both");
+  CHECK(above && above->y < 28 + 24, "the first row under the title");
+  const sim_text_t *lit = find_text(presets[12].name);
+  CHECK(lit && sim_pixel(2, lit->y + 1) == COLOR_SELECTED, "the highlighted preset still shows, not under a More row");
   list.selected = PRESET_COUNT - 1;
   sim_clear();
   draw_preset_list(&list);
-  CHECK(arrow_pixels(true) == 0 && arrow_pixels(false) > 0, "at the bottom: more above only");
+  CHECK(!find_text("More below") && find_text("More above"), "at the bottom: more above only");
+  CHECK(find_text(presets[PRESET_COUNT - 1].name) != NULL, "the last preset shows");
   char why[160];
-  CHECK(sim_check(why, sizeof why), "the arrows fit: %s", why);
+  CHECK(sim_check(why, sizeof why), "the More rows fit: %s", why);
 }
 
 static void a_message_fits_however_long_it_is(void) {

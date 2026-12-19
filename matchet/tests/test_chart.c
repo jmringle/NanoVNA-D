@@ -335,6 +335,12 @@ static void the_headline(void) {
   sweep_all(&ui, 3.0f / 5.0f, 0);  // SWR 4
   best = shown(&ui, "4.00");
   CHECK(best && sim_pixel_count_in(best->x, best->y, best->w, best->h, COLOR_POOR) > 0, "4: red, poor");
+  // Yellow reaches up to 4 (user 2026-12-19: most tuners match 3:1), on the number and the graph's zones
+  sweep_all(&ui, 2.5f / 4.5f, 0);  // SWR 3.5
+  best = shown(&ui, "3.50");
+  CHECK(best && sim_pixel_count_in(best->x, best->y, best->w, best->h, COLOR_OK) > 0, "3.5: yellow now, not red");
+  CHECK(sim_pixel(CHART_LEFT + 2, chart_swr_y(3.8f, ui.tune.top)) == COLOR_ZONE_OK, "3.8 is in the yellow zone");
+  CHECK(sim_pixel(CHART_LEFT + 2, chart_swr_y(4.3f, ui.tune.top)) == COLOR_ZONE_POOR, "4.3 is in the red zone");
   sweep_all(&ui, 0.2f / 2.2f, 0);
   CHECK(shown(&ui, "Best SWR at 6.786 MHz") != NULL, "and where, on its own line: the first of the lowest, to the kHz");
   const sim_text_t *where = shown(&ui, "Best SWR at 6.786 MHz"), *big = shown(&ui, "1.20");
@@ -510,8 +516,10 @@ static void switching_and_leaving_with_the_jog_or_touch(void) {
   controls_event(&ui, jog(UI_RIGHT));  // Back -> Smith
   CHECK(ui.tune.cursor == cursor, "on the buttons, the jog picks a button, not a point");
   controls_event(&ui, jog(UI_RIGHT));  // Smith -> the type
+  controls_event(&ui, jog(UI_RIGHT));  // the type -> Field (2026-12-19)
   controls_event(&ui, jog(UI_RIGHT));  // past the last button: stays
-  CHECK(ui.focus == CHART_FOCUS_TYPE, "the type is the last button");
+  CHECK(ui.focus == CHART_FOCUS_FIELD, "Field is the last button");
+  controls_event(&ui, jog(UI_LEFT));   // back to the type
   // Back to the cursor: left past Back (found on the NanoVNA: after picking a type there was no way back).
   controls_event(&ui, jog(UI_PRESS));  // cycle the type: stays on it
   controls_event(&ui, jog(UI_LEFT));
@@ -807,6 +815,33 @@ static void the_update_call_matches_a_full_redraw(void) {
   CHECK(pixels_changed() == 0, "draw_chart_update ends as draw_chart (%u pixels differ)", pixels_changed());
 }
 
+// Touch moves the cursor too (user 2026-12-19: everything by touch as well as the jog): a tap on the SWR graph
+// puts it on the swept point nearest that spot, and gives the jog back to the cursor.
+static void a_tap_on_the_graph_moves_the_cursor(void) {
+  ui_state_t ui = charting("40m");
+  sweep_all(&ui, 0.2f / 2.2f, 0);
+  const unsigned p40 = preset_index("40m");
+  const int mid_y = (CHART_TOP + CHART_BOTTOM) / 2;
+  controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = chart_band_x(p40, 7074000), .y = mid_y});
+  CHECK(ui.screen == SCREEN_CHART, "still the Chart");
+  CHECK(ui.tune.cursor == tune_nearest(6785500, 7514500, 101, 7074000), "the cursor on 7.074 MHz's point (FT8), got %u",
+        ui.tune.cursor);
+  CHECK(shown(&ui, "Cursor 7.077 MHz: SWR 1.20") != NULL, "and the line under the graph says so");
+  controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = CHART_LEFT - 6, .y = CHART_BOTTOM + 4});
+  CHECK(ui.tune.cursor == tune_nearest(6785500, 7514500, 101, 7000000), "a little left of the graph: the band's bottom");
+  controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = CHART_RIGHT + 2, .y = CHART_TOP});
+  CHECK(ui.tune.cursor == tune_nearest(6785500, 7514500, 101, 7300000), "at its right edge: the band's top");
+  controls_event(&ui, jog(UI_PRESS));  // the buttons
+  controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = chart_band_x(p40, 7150000), .y = mid_y});
+  CHECK(ui.focus == CHART_FOCUS_CURSOR, "a tap on the graph gives the jog back to the cursor");
+  controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = SCREEN_W / 2, .y = 10});
+  CHECK(ui.tune.cursor == tune_nearest(6785500, 7514500, 101, 7150000), "a tap above the graph moves nothing");
+  ui.smith = true;
+  const unsigned before = ui.tune.cursor;
+  controls_event(&ui, (ui_event_t){.kind = UI_TOUCH, .x = SMITH_X + 30, .y = SMITH_Y});
+  CHECK(ui.tune.cursor == before, "on the Smith chart a spot isn't a frequency: nothing moves");
+}
+
 int main(void) {
   the_mapping();
   the_scale_fits_the_band();
@@ -825,6 +860,7 @@ int main(void) {
   a_one_frequency_band_graphs_its_sweep();
   the_cursor();
   switching_and_leaving_with_the_jog_or_touch();
+  a_tap_on_the_graph_moves_the_cursor();
   the_trace_is_drawn_where_it_belongs();
   a_restricted_band_gets_one_line();
   the_graph_spans_the_band();

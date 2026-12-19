@@ -15,10 +15,18 @@ void draw_dfu_ask(unsigned focus);
 
 // The list: a Back row, then the presets. `back`: the Back row is lit, not the preset `selected` (an index
 // into presets[], tables.h).
-typedef struct { unsigned selected; bool back; } preset_list_t;
+// top: the first row scrolled to (0: Back), kept by the controls; drawn so the highlighted row always shows.
+typedef struct { unsigned selected; bool back; unsigned top; } preset_list_t;
 
 void draw_preset_list(const preset_list_t *list);
-int preset_list_row_at(const preset_list_t *list, int x, int y);  // the row under a touch (0: Back), or -1
+// The row under a touch (0: Back), PRESET_LIST_ABOVE or _BELOW (the More rows), or -1.
+#define PRESET_LIST_ABOVE (-2)
+#define PRESET_LIST_BELOW (-3)
+int preset_list_row_at(const preset_list_t *list, int x, int y);
+// The list's top row after the jog moved the highlight to `lit`: scrolled just enough to show it.
+unsigned preset_list_fit(unsigned top, unsigned lit);
+// A page down or up (a tap on More below or above): the new top; *lit the first row it shows, a preset.
+unsigned preset_list_page(unsigned top, bool down, unsigned *lit);
 
 #include "ui.h"
 #include "cable.h"
@@ -60,6 +68,9 @@ typedef struct { char text[32]; int16_t x, y; color_t color; const font_t *font;
 #define SMITH_Y 178
 #define SMITH_R 72
 int chart_band_x(unsigned preset, uint32_t hz);  // outside the band: held at its edge
+// A tap at x, y on or near the SWR graph (8 px around it): the frequency there, from..to (the graph's span),
+// held at the ends. False: not on the graph.
+bool chart_tap_hz(int x, int y, uint32_t from, uint32_t to, uint32_t *hz);
 int chart_swr_y(float swr, unsigned top);                    // -1 for not a number
 bool chart_smith_point(const float gamma[2], int *x, int *y);  // outside the circle: on its edge; false: NaN
 
@@ -77,13 +88,20 @@ typedef struct {
   bool smith, any;     // any: Home's chart over any range (no band, no antenna type)
   uint32_t from, to;   // what the SWR graph spans, Hz
 } chart_view_t;
-enum { CHART_FOCUS_CURSOR, CHART_FOCUS_BACK, CHART_FOCUS_SWITCH, CHART_FOCUS_TYPE };
+enum { CHART_FOCUS_CURSOR, CHART_FOCUS_BACK, CHART_FOCUS_SWITCH, CHART_FOCUS_TYPE, CHART_FOCUS_FIELD };
 
 void chart_view(const ui_state_t *ui, chart_view_t *out);
 void draw_chart_view(const chart_view_t *before, const chart_view_t *now);  // before NULL: the whole screen
 void draw_chart(const ui_state_t *ui);                                       // the whole screen
 void draw_chart_update(const ui_state_t *ui, chart_view_t *shown, bool on_lcd);  // on_lcd false: the whole screen
-int chart_button_at(int x, int y);  // CHART_FOCUS_BACK, _SWITCH or _TYPE, or -1
+int chart_button_at(int x, int y);  // CHART_FOCUS_BACK, _SWITCH, _TYPE or _FIELD, or -1
+
+// The Field view (user 2026-12-19): the whole screen green, yellow or red (tune.h swr_zone) for the SWR at the
+// Chart's cursor, the SWR big in the middle, GOOD, CLOSE or HIGH under it, the band and frequency at the top.
+// An update repaints the whole screen only when the color changes, else only the lines that did.
+typedef struct { uint8_t zone; char value[8], word[16], where[32]; } field_view_t;
+void draw_field(const ui_state_t *ui);                                         // the whole screen
+void draw_field_update(const ui_state_t *ui, field_view_t *shown, bool on_lcd);  // on_lcd false: the whole screen
 
 // Antenna Check. Each row is kept as a few bytes, not text (RAM is short): a row redraws when they change.
 enum { CHECK_ROW_WAITING, CHECK_ROW_SWEEPING, CHECK_ROW_DONE };
@@ -102,7 +120,7 @@ int check_touch_at(unsigned count, int x, int y);  // a row, or CHECK_FOCUS_BACK
 enum { SETUP_FOCUS_FIRST, SETUP_FOCUS_SECOND, SETUP_FOCUS_THIRD, SETUP_FOCUS_BACK, SETUP_FOCUS_START };
 // Home's charts' setup: rows Start, Stop, Step (sweep.h's SWEEP_START ...), then these buttons.
 enum { SWEEP_FOCUS_BACK = 3, SWEEP_FOCUS_CHART = 4 };
-int sweep_setup_touch_at(int x, int y);  // a row or SWEEP_FOCUS_, or -1
+int sweep_setup_touch_at(int x, int y, int *by);  // a row or SWEEP_FOCUS_, or -1; by: -1 on a row's -, 1 its +, else 0
 void draw_sweep_setup(const ui_state_t *ui);
 int setup_touch_at(int x, int y);  // a SETUP_FOCUS_ (an option row by where it is), or -1
 

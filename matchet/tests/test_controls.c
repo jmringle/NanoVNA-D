@@ -159,6 +159,50 @@ static void touch_does_what_the_jog_does(void) {
   CHECK(ui.screen == SCREEN_PRESETS, "a tap off the screen does nothing");
 }
 
+// Touch alone reaches every preset (user 2026-12-19: everything by touch as well as the jog). A tap on a row
+// opens it, so the list can't scroll by tapping rows: "More below" and "More above" page it.
+static void every_preset_can_be_reached_by_touch_alone(void) {
+  for (unsigned want = 0; want < PRESET_COUNT; want++) {
+    ui_state_t ui = fresh();
+    const sim_text_t *row = NULL;
+    for (int pages = 0; pages < 10 && !row; pages++) {
+      sim_clear();
+      controls_draw(&ui);
+      row = drawn(presets[want].name);
+      if (row) break;
+      const sim_text_t *more = drawn("More below");
+      if (!more) break;
+      controls_event(&ui, touch(more->x + 2, more->y + 2));
+      CHECK(ui.screen == SCREEN_PRESETS, "More below pages the list, it opens nothing");
+    }
+    CHECK(row != NULL, "%s reached by touch", presets[want].name);
+    if (!row) continue;
+    controls_event(&ui, touch(row->x + 2, row->y + 2));
+    CHECK(ui.screen == SCREEN_PRESET_DETAIL && ui.selected == want, "a tap opens %s", presets[want].name);
+  }
+  ui_state_t ui = fresh();  // and back up
+  for (int pages = 0; pages < 10; pages++) {
+    sim_clear();
+    controls_draw(&ui);
+    const sim_text_t *more = drawn("More below");
+    if (!more) break;
+    controls_event(&ui, touch(more->x + 2, more->y + 2));
+  }
+  for (int pages = 0; pages < 10; pages++) {
+    sim_clear();
+    controls_draw(&ui);
+    const sim_text_t *more = drawn("More above");
+    if (!more) break;
+    controls_event(&ui, touch(more->x + 2, more->y + 2));
+  }
+  sim_clear();
+  controls_draw(&ui);
+  CHECK(drawn("Back") && drawn(presets[0].name), "More above pages back to the top");
+  const unsigned before = ui.selected;
+  controls_event(&ui, jog(UI_RIGHT));
+  CHECK(ui.selected == before + 1, "after paging, the jog carries on from the highlighted row");
+}
+
 static void every_preset_can_be_reached_with_the_jog_alone(void) {
   ui_state_t ui = fresh();
   char why[160];
@@ -324,6 +368,7 @@ int main(void) {
   press_opens_the_preset_and_press_again_comes_back();
   a_preset_touching_a_restricted_band_shows_the_notice();
   touch_does_what_the_jog_does();
+  every_preset_can_be_reached_by_touch_alone();
   home_is_a_column_of_buttons();
   the_list_goes_back_home();
   every_preset_can_be_reached_with_the_jog_alone();

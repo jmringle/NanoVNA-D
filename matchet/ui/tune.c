@@ -114,6 +114,13 @@ bool format_swr(char *out, size_t size, float swr) {
   return true;
 }
 
+swr_zone_t swr_zone(float swr) {
+  if (!is_reading(swr)) return SWR_NONE;
+  if (swr >= 9.995f) return SWR_HIGH;                          // ">10", and off the scale
+  const unsigned hundredths = (unsigned)(swr * 100.0f + 0.5f);  // as format_swr rounds it
+  return hundredths < 150 ? SWR_GOOD : hundredths < 400 ? SWR_CLOSE : SWR_HIGH;
+}
+
 // One side of the span, walking from `best` by `way` (-1 or +1): its edge and whether it's open.
 static uint32_t span_edge(const float (*gamma)[2], unsigned count, uint32_t start, uint32_t stop, unsigned best,
                           int way, bool *open) {

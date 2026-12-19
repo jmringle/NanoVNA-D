@@ -21,8 +21,8 @@ typedef uint16_t color_t;  // RGB565, red in the top bits (firmware/lcd_map.h sw
 #define COLOR_GRID     COLOR_RGB565(60, 60, 60)  // the charts' grid (it was the buttons' grey)
 // Behind the SWR graph: dim, so the white trace and the grid stay clear on them.
 #define COLOR_ZONE_GOOD COLOR_RGB565(0, 56, 0)    // under 1.5
-#define COLOR_ZONE_OK   COLOR_RGB565(56, 48, 0)   // 1.5 to 3
-#define COLOR_ZONE_POOR COLOR_RGB565(64, 0, 0)    // over 3
+#define COLOR_ZONE_OK   COLOR_RGB565(56, 48, 0)   // 1.5 to under 4 (tune.h swr_zone)
+#define COLOR_ZONE_POOR COLOR_RGB565(64, 0, 0)    // 4 and over
 // The same zones, bright: the best SWR's color says good, OK or poor at a glance.
 #define COLOR_GOOD COLOR_RGB565(60, 220, 60)
 #define COLOR_OK   COLOR_RGB565(255, 200, 0)

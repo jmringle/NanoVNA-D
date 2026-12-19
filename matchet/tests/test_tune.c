@@ -141,9 +141,27 @@ static void the_2_to_1_span(void) {
   CHECK(strcmp(s, "2:1 under 1 kHz") == 0, "under 1 kHz (got %s)", s);
 }
 
+// The SWR zones (user 2026-12-19: green under 1.5, yellow to under 4, since at 3:1 most tuners still match,
+// red from 4), judged on the SWR as shown, to 2 decimals, so "4.00" is never yellow and "1.50" never green.
+static void the_zones(void) {
+  CHECK(swr_zone(1.0f) == SWR_GOOD, "1.00 good");
+  CHECK(swr_zone(1.49f) == SWR_GOOD, "1.49 good");
+  CHECK(swr_zone(1.494f) == SWR_GOOD, "1.494 shows 1.49: good");
+  CHECK(swr_zone(1.495f) == SWR_CLOSE, "1.495 shows 1.50: close");
+  CHECK(swr_zone(1.5f) == SWR_CLOSE, "1.50 close");
+  CHECK(swr_zone(3.0f) == SWR_CLOSE, "3.00 close (most tuners match it)");
+  CHECK(swr_zone(3.99f) == SWR_CLOSE, "3.99 close");
+  CHECK(swr_zone(3.996f) == SWR_HIGH, "3.996 shows 4.00: high");
+  CHECK(swr_zone(4.0f) == SWR_HIGH, "4.00 high");
+  CHECK(swr_zone(9.99f) == SWR_HIGH, "9.99 high");
+  CHECK(swr_zone(TUNE_OFF_SCALE) == SWR_HIGH, "off the scale (nothing attached) high");
+  CHECK(swr_zone(TUNE_NO_READING) == SWR_NONE, "no reading: no zone");
+}
+
 int main(void) {
   the_arithmetic();
   the_2_to_1_span();
+  the_zones();
   printf("%s\n", failures ? "FAILED" : "ok: tune tests");
   return failures ? 1 : 0;
 }

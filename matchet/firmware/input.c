@@ -59,7 +59,7 @@ static bool redraw = true;
 // Sweeping screens redraw only what changed (a whole-screen redraw after each sweep flashes): what's on the
 // LCD, while it's that screen's and nothing has drawn over it. One screen at a time, so they share the memory.
 static union { chart_view_t chart; check_view_t check; transformer_view_t transformer;
-                cable_shown_t cable; } shown;
+                cable_shown_t cable; field_view_t field; } shown;
 static bool view_on_lcd;  // shown.<screen> is what's on the LCD
 
 static void redraw_all(void) { redraw = true; view_on_lcd = false; }
@@ -577,6 +577,8 @@ void draw_all(void) {
   shown_screen = state.screen;
   if (state.screen == SCREEN_CHART || state.screen == SCREEN_SWEEP) {
     draw_chart_update(&state, &shown.chart, view_on_lcd);
+  } else if (state.screen == SCREEN_FIELD) {
+    draw_field_update(&state, &shown.field, view_on_lcd);  // repaints only the lines that changed, or all on a new color
   } else if (state.screen == SCREEN_CHECK) {
     draw_check_update(&state, &shown.check, view_on_lcd);
   } else if (state.screen == SCREEN_TRANSFORMER) {

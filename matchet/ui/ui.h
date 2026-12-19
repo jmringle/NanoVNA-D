@@ -14,7 +14,8 @@ typedef enum { ANTENNA_DIPOLE, ANTENNA_VERTICAL, ANTENNA_EFHW, ANTENNA_OTHER, AN
 
 typedef enum { SCREEN_HOME, SCREEN_CHECK_MENU, SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_SLOT, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_CHART, SCREEN_CHECK,
                SCREEN_TRANSFORMER_SETUP, SCREEN_TRANSFORMER, SCREEN_CABLE_SETUP, SCREEN_CABLE,
-               SCREEN_SWEEP_SETUP, SCREEN_SWEEP, SCREEN_SETTINGS, SCREEN_DFU_ASK } screen_t;
+               SCREEN_SWEEP_SETUP, SCREEN_SWEEP, SCREEN_SETTINGS, SCREEN_DFU_ASK,
+               SCREEN_FIELD } screen_t;  // FIELD: a band's Chart as one big color and number (screens.h)
 typedef enum { UI_LEFT, UI_RIGHT, UI_PRESS, UI_TOUCH } ui_event_kind_t;
 typedef struct { ui_event_kind_t kind; int x, y; } ui_event_t;  // x, y: a touch, portrait screen pixels
 
@@ -122,6 +123,7 @@ typedef struct {
   uint8_t antenna[ANTENNA_PRESETS];  // Charts: each preset's antenna type, for the trim in inches
   bool smith;            // Charts: the Smith chart, not the SWR graph (Home's charts too)
   bool list_back;        // the preset list: its Back row highlighted, not the preset
+  uint8_t list_top;      // the preset list: the first row scrolled to (screens.h preset_list_fit)
   check_t check;         // Antenna Check
   transformer_t transformer;  // the transformer test
   cable_t cable;              // the cable check
