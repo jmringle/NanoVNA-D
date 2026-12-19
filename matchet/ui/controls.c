@@ -447,6 +447,34 @@ static void on_cable_result(ui_state_t *ui, ui_event_t e) {
   else leave_test(ui, SCREEN_CABLE_SETUP);
 }
 
+// The number pad for Home's chart's Start or Stop (user 2026-12-19): turn and press, or tap the keys.
+static void on_keypad(ui_state_t *ui, ui_event_t e) {
+  if (e.kind == UI_LEFT || e.kind == UI_RIGHT) {
+    move(&ui->focus, e.kind, KEYPAD_OK);
+    return;
+  }
+  if (e.kind == UI_TOUCH) {
+    const int at = keypad_key_at(e.x, e.y);
+    if (at < 0) return;
+    ui->focus = (unsigned)at;
+  }
+  if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
+  if (ui->focus < KEYPAD_CANCEL) {
+    sweep_pad_key(ui->pad, KEYPAD_CHARS[ui->focus]);
+    ui->pad_says = SWEEP_PAD_OK;
+    return;
+  }
+  if (ui->focus == KEYPAD_OK) {
+    uint32_t hz;
+    ui->pad_says = (uint8_t)sweep_pad_value(&ui->sweep, ui->pad_for, ui->pad, &hz);
+    if (ui->pad_says != SWEEP_PAD_OK) return;
+    if (ui->pad_for == SWEEP_START) ui->sweep.start = hz;
+    else ui->sweep.stop = hz;
+  }
+  ui->screen = SCREEN_SWEEP_SETUP;  // OK or Cancel
+  ui->focus = ui->pad_for;
+}
+
 // The transformer's result.
 static void on_test_result(ui_state_t *ui, ui_event_t e, screen_t setup) {
   if (e.kind == UI_TOUCH && !transformer_back_at(e.x, e.y)) return;
@@ -468,8 +496,20 @@ static void on_sweep_setup(ui_state_t *ui, ui_event_t e) {
     int at = sweep_setup_touch_at(e.x, e.y, &by);
     if (at < 0) return;
     ui->focus = (unsigned)at;
-    // A row: - or + steps it as tilting does; elsewhere on it, it's only lit, for the jog.
-    if (at <= SWEEP_STEP) { if (by) sweep_turn(&ui->sweep, (unsigned)at, by); return; }
+    // A row: - or + steps it as tilting does; Start's or Stop's value opens the number pad; elsewhere on it,
+    // it's only lit, for the jog.
+    if (at <= SWEEP_STEP) {
+      if (by == SWEEP_TAP_VALUE && at != SWEEP_STEP) {
+        ui->screen = SCREEN_KEYPAD;
+        ui->pad_for = (uint8_t)at;
+        ui->pad[0] = 0;
+        ui->pad_says = SWEEP_PAD_OK;
+        ui->focus = 0;
+      } else if (by == 1 || by == -1) {
+        sweep_turn(&ui->sweep, (unsigned)at, by);
+      }
+      return;
+    }
   }
   if (e.kind != UI_PRESS && e.kind != UI_TOUCH) return;
   if (ui->focus < SWEEP_STEP) ui->focus++;
@@ -623,7 +663,7 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
                       ui->screen == SCREEN_CHECK_MENU ||
                       ui->screen == SCREEN_TRANSFORMER_SETUP || ui->screen == SCREEN_TRANSFORMER ||
                       ui->screen == SCREEN_CABLE_SETUP || ui->screen == SCREEN_CABLE ||
-                      ui->screen == SCREEN_SWEEP_SETUP || ui->screen == SCREEN_SWEEP;
+                      ui->screen == SCREEN_SWEEP_SETUP || ui->screen == SCREEN_KEYPAD || ui->screen == SCREEN_SWEEP;
   if ((wizard && !can_calibrate(ui)) || (sweeps && !can_tune(ui))) { show_detail(ui); return; }
   switch (ui->screen) {
     case SCREEN_HOME:          on_home(ui, e); break;
@@ -643,6 +683,7 @@ void controls_event(ui_state_t *ui, ui_event_t e) {
     case SCREEN_CABLE_SETUP:   on_cable_setup(ui, e); break;
     case SCREEN_CABLE:         on_cable_result(ui, e); break;
     case SCREEN_SWEEP_SETUP:   on_sweep_setup(ui, e); break;
+    case SCREEN_KEYPAD:        on_keypad(ui, e); break;
     case SCREEN_SWEEP:         on_chart(ui, e); break;
     case SCREEN_FIELD:         on_field(ui, e); break;
   }
@@ -674,6 +715,7 @@ void controls_draw(const ui_state_t *ui) {
     case SCREEN_CABLE_SETUP:   draw_cable_setup(ui); break;
     case SCREEN_CABLE:         draw_cable(ui); break;
     case SCREEN_SWEEP_SETUP:   draw_sweep_setup(ui); break;
+    case SCREEN_KEYPAD:        draw_keypad(ui); break;
     case SCREEN_SWEEP:         draw_chart(ui); break;
     case SCREEN_FIELD:         draw_field(ui); break;
   }

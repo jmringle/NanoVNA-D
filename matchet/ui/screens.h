@@ -120,7 +120,15 @@ int check_touch_at(unsigned count, int x, int y);  // a row, or CHECK_FOCUS_BACK
 enum { SETUP_FOCUS_FIRST, SETUP_FOCUS_SECOND, SETUP_FOCUS_THIRD, SETUP_FOCUS_BACK, SETUP_FOCUS_START };
 // Home's charts' setup: rows Start, Stop, Step (sweep.h's SWEEP_START ...), then these buttons.
 enum { SWEEP_FOCUS_BACK = 3, SWEEP_FOCUS_CHART = 4 };
-int sweep_setup_touch_at(int x, int y, int *by);  // a row or SWEEP_FOCUS_, or -1; by: -1 on a row's -, 1 its +, else 0
+// A row or SWEEP_FOCUS_, or -1; by: -1 on a row's -, 1 its +, SWEEP_TAP_VALUE its value, else 0 (its label).
+#define SWEEP_TAP_VALUE 2
+int sweep_setup_touch_at(int x, int y, int *by);
+// The number pad for Start or Stop (ui->pad_for): 12 keys in KEYPAD_CHARS's order, then Cancel and OK.
+#define KEYPAD_CHARS "789456123.0<"  // for sweep_pad_key; '<' is drawn "Del"
+#define KEYPAD_CANCEL 12
+#define KEYPAD_OK 13
+void draw_keypad(const ui_state_t *ui);
+int keypad_key_at(int x, int y);  // the key under a touch, or -1
 void draw_sweep_setup(const ui_state_t *ui);
 int setup_touch_at(int x, int y);  // a SETUP_FOCUS_ (an option row by where it is), or -1
 

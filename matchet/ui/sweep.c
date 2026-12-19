@@ -1,5 +1,8 @@
 /* Home's charts over any range: the setup's arithmetic and the cursor's text (sweep.h). */
 #include "sweep.h"
+
+#include <string.h>
+
 #include "text.h"
 #include "tune.h"
 
@@ -79,4 +82,43 @@ bool format_impedance(char *out, size_t size, const float gamma[2]) {
   put_uint(&p, end, (uint32_t)(X < 0 ? -X : X), 1);
   put(&p, end, " ohm");
   return true;
+}
+
+void sweep_pad_key(char text[SWEEP_PAD_LEN], char key) {
+  size_t n = strlen(text);
+  const char *point = strchr(text, '.');
+  if (key == '<') {
+    if (n) text[n - 1] = 0;
+    return;
+  }
+  if (key == '.') {
+    if (point) return;
+    if (!n) text[n++] = '0';
+    text[n++] = '.';
+    text[n] = 0;
+    return;
+  }
+  if (key < '0' || key > '9') return;
+  if (point ? n - (size_t)(point - text) - 1 >= 6 : n >= 4) return;
+  if (n == 1 && text[0] == '0') n = 0;  // a leading zero gives way
+  text[n++] = key;
+  text[n] = 0;
+}
+
+int sweep_pad_value(const sweep_t *s, unsigned option, const char *text, uint32_t *hz) {
+  if (!text[0]) return SWEEP_PAD_EMPTY;
+  uint64_t whole = 0, part = 0;  // 64 bits: 9999 MHz is over uint32_t
+  unsigned places = 0;
+  bool after = false;
+  for (const char *c = text; *c; c++) {
+    if (*c == '.') after = true;
+    else if (after) { part = part * 10 + (uint64_t)(*c - '0'); places++; }
+    else whole = whole * 10 + (uint64_t)(*c - '0');
+  }
+  for (; places < 6; places++) part *= 10;
+  const uint64_t v = whole * 1000000u + part;
+  if (v < SWEEP_MIN_HZ || v > SWEEP_MAX_HZ) return SWEEP_PAD_RANGE;
+  if (option == SWEEP_START ? v + SWEEP_GAP_HZ > s->stop : v < (uint64_t)s->start + SWEEP_GAP_HZ) return SWEEP_PAD_ORDER;
+  *hz = (uint32_t)v;
+  return SWEEP_PAD_OK;
 }

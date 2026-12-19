@@ -310,11 +310,109 @@ static void chart(void) {
   CHECK(ui.screen != SCREEN_SWEEP && ui.screen != SCREEN_SWEEP_SETUP, "no sweeps: not on the chart");
 }
 
+// The number pad's typing rules and the number's check (user 2026-12-19: a number pad where a frequency is set;
+// MHz only). Up to 4 digits before the point (2700 is the most) and 6 after (1 Hz); one point.
+static const char *typed(const char *keys) {
+  static char text[SWEEP_PAD_LEN];
+  text[0] = 0;
+  for (const char *k = keys; *k; k++) sweep_pad_key(text, *k);
+  return text;
+}
+static void the_pad_arithmetic(void) {
+  CHECK(strcmp(typed("7.074"), "7.074") == 0, "digits and a point");
+  CHECK(strcmp(typed("146.52"), "146.52") == 0, "146.52");
+  CHECK(strcmp(typed(".5"), "0.5") == 0, "a point first: 0.");
+  CHECK(strcmp(typed("7..0"), "7.0") == 0, "one point only");
+  CHECK(strcmp(typed("007"), "7") == 0, "no leading zeros");
+  CHECK(strcmp(typed("0.0006"), "0.0006") == 0, "a zero before the point stays");
+  CHECK(strcmp(typed("12345"), "1234") == 0, "4 digits before the point at most");
+  CHECK(strcmp(typed("1.1234567"), "1.123456") == 0, "6 after it at most (1 Hz)");
+  CHECK(strcmp(typed("7.07<"), "7.0") == 0, "< deletes the last");
+  CHECK(strcmp(typed("<<<"), "") == 0, "deleting past the start: empty, no harm");
+  CHECK(strcmp(typed("7x?-"), "7") == 0, "other keys ignored");
+
+  sweep_t sw;
+  sweep_init(&sw);  // 50 kHz to 900 MHz
+  uint32_t hz = 0;
+  CHECK(sweep_pad_value(&sw, SWEEP_START, "7.074", &hz) == SWEEP_PAD_OK && hz == 7074000, "7.074 MHz is 7074000 Hz (%u)", (unsigned)hz);
+  CHECK(sweep_pad_value(&sw, SWEEP_START, "0.0006", &hz) == SWEEP_PAD_OK && hz == 600, "0.0006 MHz: 600 Hz, the lowest");
+  CHECK(sweep_pad_value(&sw, SWEEP_START, "0.000599", &hz) == SWEEP_PAD_RANGE, "599 Hz: under the limit");
+  CHECK(sweep_pad_value(&sw, SWEEP_STOP, "2700", &hz) == SWEEP_PAD_OK && hz == SWEEP_MAX_HZ, "2700 MHz: the highest");
+  CHECK(sweep_pad_value(&sw, SWEEP_STOP, "2700.000001", &hz) == SWEEP_PAD_RANGE, "a hertz over: refused");
+  CHECK(sweep_pad_value(&sw, SWEEP_STOP, "9999", &hz) == SWEEP_PAD_RANGE, "9999 MHz: over (no overflow)");
+  CHECK(sweep_pad_value(&sw, SWEEP_START, "", &hz) == SWEEP_PAD_EMPTY, "nothing typed");
+  CHECK(sweep_pad_value(&sw, SWEEP_START, "0.", &hz) == SWEEP_PAD_RANGE, "0 Hz: under the limit");
+  CHECK(sweep_pad_value(&sw, SWEEP_START, "899.999", &hz) == SWEEP_PAD_OK, "Start 1 kHz under Stop: fine");
+  CHECK(sweep_pad_value(&sw, SWEEP_START, "899.9995", &hz) == SWEEP_PAD_ORDER, "Start closer to Stop than 1 kHz: refused");
+  CHECK(sweep_pad_value(&sw, SWEEP_START, "1000", &hz) == SWEEP_PAD_ORDER, "Start over Stop: refused");
+  CHECK(sweep_pad_value(&sw, SWEEP_STOP, "0.051", &hz) == SWEEP_PAD_OK, "Stop 1 kHz over Start: fine");
+  CHECK(sweep_pad_value(&sw, SWEEP_STOP, "0.0505", &hz) == SWEEP_PAD_ORDER, "Stop under Start + 1 kHz: refused");
+}
+
+// The pad on the screen: a tap on Start's or Stop's value opens it; keys type, OK sets, Cancel leaves it alone.
+static void tap_on(ui_state_t *ui, const char *text) { touch_text(ui, text); }
+static void the_pad_screen(void) {
+  ui_state_t ui = from_home(HOME_CHART);
+  touch_text(&ui, "900 MHz");  // Stop's value
+  CHECK(ui.screen == SCREEN_KEYPAD, "a tap on Stop's value opens the number pad");
+  CHECK(shown(&ui, "Stop (MHz)") != NULL, "titled with what it sets, in MHz");
+  CHECK(shown(&ui, "Now 900 MHz") != NULL, "says what it is now");
+  CHECK(fits(&ui), "the pad fits");
+  static const char *const keys[] = {"7", "8", "9", "4", "5", "6", "1", "2", "3", ".", "0", "Del", "Cancel", "OK"};
+  for (unsigned k = 0; k < sizeof keys / sizeof keys[0]; k++) {
+    const sim_text_t *t = shown(&ui, keys[k]);
+    CHECK(t != NULL, "key %s", keys[k]);
+  }
+  tap_on(&ui, "1"); tap_on(&ui, "4"); tap_on(&ui, "6"); tap_on(&ui, "."); tap_on(&ui, "5"); tap_on(&ui, "2");
+  CHECK(shown(&ui, "146.52 MHz") != NULL, "what's typed, with its unit");
+  CHECK(fits(&ui), "fits with a number typed");
+  tap_on(&ui, "OK");
+  CHECK(ui.screen == SCREEN_SWEEP_SETUP && ui.sweep.stop == 146520000 && ui.focus == SWEEP_STOP,
+        "OK: Stop 146.52 MHz, back on the setup, Stop lit (%u)", (unsigned)ui.sweep.stop);
+  CHECK(shown(&ui, "146.52 MHz") != NULL, "the setup shows it");
+
+  touch_text(&ui, "50 kHz");  // Start's value
+  tap_on(&ui, "2"); tap_on(&ui, "0"); tap_on(&ui, "0");
+  tap_on(&ui, "OK");
+  CHECK(ui.screen == SCREEN_KEYPAD && ui.sweep.start == SWEEP_FIRST_START, "Start over Stop: refused, still on the pad");
+  CHECK(shown(&ui, "Must be under Stop") != NULL, "saying why");
+  CHECK(fits(&ui), "the reason fits");
+  tap_on(&ui, "Del"); tap_on(&ui, "Del"); tap_on(&ui, "Del");
+  CHECK(shown(&ui, "Must be under Stop") == NULL, "typing clears the reason");
+  tap_on(&ui, "OK");
+  CHECK(shown(&ui, "Type a frequency") != NULL, "OK with nothing typed: says to type one");
+  tap_on(&ui, "Cancel");
+  CHECK(ui.screen == SCREEN_SWEEP_SETUP && ui.sweep.start == SWEEP_FIRST_START && ui.focus == SWEEP_START,
+        "Cancel: back, Start unchanged and lit");
+
+  touch_text(&ui, "Start");  // the label: lit for the jog, no pad
+  CHECK(ui.screen == SCREEN_SWEEP_SETUP && ui.focus == SWEEP_START, "a tap on the label only lights the row");
+  touch_text(&ui, "1 MHz");  // Step's value: a list, no pad
+  CHECK(ui.screen == SCREEN_SWEEP_SETUP && ui.focus == SWEEP_STEP, "Step's value: no pad, only lit");
+
+  ui = from_home(HOME_CHART);  // the same by the jog: turn moves the highlight, press types
+  touch_text(&ui, "900 MHz");
+  CHECK(ui.focus == 0, "the jog starts on the first key, 7");
+  ev(&ui, UI_PRESS);              // 7
+  ev(&ui, UI_RIGHT); ev(&ui, UI_RIGHT); ev(&ui, UI_RIGHT); ev(&ui, UI_RIGHT); ev(&ui, UI_RIGHT); ev(&ui, UI_RIGHT);
+  ev(&ui, UI_RIGHT); ev(&ui, UI_RIGHT); ev(&ui, UI_RIGHT);  // to "."
+  ev(&ui, UI_PRESS);
+  ev(&ui, UI_RIGHT);              // 0
+  ev(&ui, UI_PRESS);
+  CHECK(shown(&ui, "7.0 MHz") != NULL, "7.0 typed with the jog");
+  for (int i = 0; i < 20; i++) ev(&ui, UI_RIGHT);  // stops at the last: OK
+  CHECK(lit(&ui, "OK"), "the jog stops on OK");
+  ev(&ui, UI_PRESS);
+  CHECK(ui.screen == SCREEN_SWEEP_SETUP && ui.sweep.stop == 7000000, "OK by the jog: Stop 7 MHz");
+}
+
 int main(void) {
   the_arithmetic();
   home();
   setup_screen();
   minus_and_plus();
+  the_pad_arithmetic();
+  the_pad_screen();
   setup_notes();
   chart();
   if (failures) { printf("%d failed\n", failures); return 1; }

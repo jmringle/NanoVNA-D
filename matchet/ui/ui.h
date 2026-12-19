@@ -15,7 +15,7 @@ typedef enum { ANTENNA_DIPOLE, ANTENNA_VERTICAL, ANTENNA_EFHW, ANTENNA_OTHER, AN
 typedef enum { SCREEN_HOME, SCREEN_CHECK_MENU, SCREEN_PRESETS, SCREEN_PRESET_DETAIL, SCREEN_CAL_SLOT, SCREEN_CAL_RANGE, SCREEN_CAL_STEP, SCREEN_CAL_DONE, SCREEN_CHART, SCREEN_CHECK,
                SCREEN_TRANSFORMER_SETUP, SCREEN_TRANSFORMER, SCREEN_CABLE_SETUP, SCREEN_CABLE,
                SCREEN_SWEEP_SETUP, SCREEN_SWEEP, SCREEN_SETTINGS, SCREEN_DFU_ASK,
-               SCREEN_FIELD } screen_t;  // FIELD: a band's Chart as one big color and number (screens.h)
+               SCREEN_FIELD, SCREEN_KEYPAD } screen_t;  // FIELD: a band's Chart as one big color and number (screens.h)
 typedef enum { UI_LEFT, UI_RIGHT, UI_PRESS, UI_TOUCH } ui_event_kind_t;
 typedef struct { ui_event_kind_t kind; int x, y; } ui_event_t;  // x, y: a touch, portrait screen pixels
 
@@ -102,6 +102,8 @@ typedef struct {
   uint16_t loss[4];    // one way at 7, 14, 28, 50 MHz, hundredths of a dB (CABLE_LOSS_NONE)
 } cable_t;
 
+#define SWEEP_PAD_LEN 12  // the number pad's text: 4 digits, a point, 6 digits (1 Hz), the end
+
 // Home's charts over any range (sweep.h): kept while the NanoVNA is on, never saved.
 typedef struct {
   uint32_t start, stop;  // Hz
@@ -128,6 +130,9 @@ typedef struct {
   transformer_t transformer;  // the transformer test
   cable_t cable;              // the cable check
   sweep_t sweep;              // Home's charts: their range
+  char pad[SWEEP_PAD_LEN];    // the number pad: what's typed, in MHz (sweep.h sweep_pad_key)
+  uint8_t pad_for;            // the number pad: SWEEP_START or SWEEP_STOP
+  uint8_t pad_says;           // the number pad: why OK was refused (sweep.h SWEEP_PAD_), SWEEP_PAD_OK for nothing
   int16_t battery_mv;         // Home's battery, from the firmware (adc_vbat_read); 0 or less: not shown
   const nanovna_ops_t *ops;
 } ui_state_t;

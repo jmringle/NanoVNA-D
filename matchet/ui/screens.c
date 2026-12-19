@@ -1203,6 +1203,7 @@ static void setup_part_row(int row, const char *label, const char *value, bool f
 }
 // Home's chart setup: a row with - and + at its right end, each a 30-px touch zone (sweep_setup_touch_at).
 #define SWEEP_MINUS_X (SCREEN_W - 60)
+#define SWEEP_VALUE_X 56  // where a row's value starts: a tap from here to the - opens the number pad
 #define SWEEP_PLUS_X (SCREEN_W - 30)
 static void sweep_part_row(int row, const char *label, const char *value, bool focused) {
   if (!part_changed(1 + (unsigned)row, sig_num(sig_text(sig_text(SIG_START, label), value), focused))) return;
@@ -1210,7 +1211,7 @@ static void sweep_part_row(int row, const char *label, const char *value, bool f
   const int y = SETUP_ROW_Y + row * SETUP_ROW_H, ty = y + (SETUP_ROW_H - font_body.height) / 2;
   gfx_fill(0, y, SCREEN_W, SETUP_ROW_H, focused ? COLOR_SELECTED : COLOR_BLACK);
   gfx_text(8, ty, label, &font_body, ink(focused, COLOR_WHITE));
-  gfx_text(56, ty, value, &font_body, ink(focused, COLOR_WHITE));
+  gfx_text(SWEEP_VALUE_X, ty, value, &font_body, ink(focused, COLOR_WHITE));
   gfx_text(SWEEP_MINUS_X + (30 - gfx_text_width("-", &font_body)) / 2, ty, "-", &font_body, ink(focused, COLOR_WHITE));
   gfx_text(SWEEP_PLUS_X + (30 - gfx_text_width("+", &font_body)) / 2, ty, "+", &font_body, ink(focused, COLOR_WHITE));
 }
@@ -1286,7 +1287,55 @@ int sweep_setup_touch_at(int x, int y, int *by) {
   if (x < 0 || x >= SCREEN_W || y < SETUP_ROW_Y || y >= SETUP_ROW_Y + 3 * SETUP_ROW_H) return -1;
   if (x >= SWEEP_PLUS_X) *by = 1;
   else if (x >= SWEEP_MINUS_X) *by = -1;
+  else if (x >= SWEEP_VALUE_X - 4) *by = SWEEP_TAP_VALUE;
   return (y - SETUP_ROW_Y) / SETUP_ROW_H;
+}
+
+// The number pad: what it sets, now and typed, why OK was refused, then 3 x 4 keys and Cancel, OK. Parts: 0 the
+// title, 1 now, 2 typed, 3 why, 4-15 the keys, 16-17 Cancel and OK.
+#define KEY_W 72
+#define KEY_H 36
+#define KEY_X(i) (8 + (int)((i) % 3) * (KEY_W + 4))
+#define KEY_Y(i) (112 + (int)((i) / 3) * (KEY_H + 4))
+void draw_keypad(const ui_state_t *ui) {
+  const bool start = ui->pad_for == SWEEP_START;
+  char line[32], *p = line, *end = line + sizeof line, hz[16];
+  clear_screen();
+  title(start ? "Start (MHz)" : "Stop (MHz)");
+  format_hz(hz, sizeof hz, start ? ui->sweep.start : ui->sweep.stop);
+  put(&p, end, "Now ");
+  put(&p, end, hz);
+  if (block_changed(1, sig_text(SIG_START, line), 32, LINE_H)) gfx_text(8, 32, line, &font_body, COLOR_BAND);
+  p = line;
+  put(&p, end, ui->pad);
+  put(&p, end, ui->pad[0] ? " MHz" : "MHz");
+  if (part_changed(2, sig_text(SIG_START, line))) {
+    gfx_fill(4, 56, SCREEN_W - 8, 28, COLOR_BUTTON);
+    gfx_text(10, 56 + (28 - font_body.height) / 2, line, &font_body, ui->pad[0] ? COLOR_WHITE : COLOR_BAND);
+  }
+  const char *why = ui->pad_says == SWEEP_PAD_EMPTY ? "Type a frequency"
+                    : ui->pad_says == SWEEP_PAD_RANGE ? "600 Hz to 2700 MHz only"
+                    : ui->pad_says == SWEEP_PAD_ORDER ? (start ? "Must be under Stop" : "Must be over Start") : "";
+  if (block_changed(3, sig_text(SIG_START, why), 88, LINE_H)) gfx_text(8, 88, why, &font_body, COLOR_POOR);
+  for (unsigned i = 0; i < 12; i++) {
+    const char label[2] = {KEYPAD_CHARS[i], 0};
+    const char *text = label[0] == '<' ? "Del" : label;
+    const bool lit = ui->focus == i;
+    if (!part_changed(4 + i, sig_num(sig_text(SIG_START, text), lit))) continue;
+    gfx_fill(KEY_X(i), KEY_Y(i), KEY_W, KEY_H, lit ? COLOR_SELECTED : COLOR_BUTTON);
+    gfx_text(KEY_X(i) + (KEY_W - gfx_text_width(text, &font_body)) / 2, KEY_Y(i) + (KEY_H - font_body.height) / 2,
+             text, &font_body, ink(lit, COLOR_WHITE));
+  }
+  part_button(16, 0, "Cancel", ui->focus == KEYPAD_CANCEL);
+  part_button(17, 1, "OK", ui->focus == KEYPAD_OK);
+}
+
+int keypad_key_at(int x, int y) {
+  if (on_button(0, x, y)) return KEYPAD_CANCEL;
+  if (on_button(1, x, y)) return KEYPAD_OK;
+  for (int i = 0; i < 12; i++)
+    if (x >= KEY_X(i) && x < KEY_X(i) + KEY_W && y >= KEY_Y(i) && y < KEY_Y(i) + KEY_H) return i;
+  return -1;
 }
 
 static void put_ohms(char **p, char *end, unsigned ratio, unsigned i) {

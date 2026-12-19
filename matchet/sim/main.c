@@ -387,6 +387,23 @@ static unsigned sweep_charts(const char *folder) {
   controls_event(&ui, (ui_event_t){.kind = UI_LEFT});  // Start
   for (unsigned i = 0; i < 3; i++) controls_event(&ui, (ui_event_t){.kind = UI_LEFT});
   shot(&ui, folder, "sweep-setup-limit"); shots++;
+  {  // the number pad: empty, the longest number, each reason OK is refused, each key lit
+    static const struct { const char *name, *typed; uint8_t says, focus, pad_for; } pads[] = {
+        {"keypad-empty", "", SWEEP_PAD_OK, 0, SWEEP_START}, {"keypad-longest", "2700.123456", SWEEP_PAD_OK, 11, SWEEP_STOP},
+        {"keypad-empty-ok", "", SWEEP_PAD_EMPTY, KEYPAD_OK, SWEEP_START},
+        {"keypad-range", "2700.123456", SWEEP_PAD_RANGE, KEYPAD_OK, SWEEP_STOP},
+        {"keypad-order-start", "1000", SWEEP_PAD_ORDER, KEYPAD_OK, SWEEP_START},
+        {"keypad-order-stop", "0.0006", SWEEP_PAD_ORDER, KEYPAD_CANCEL, SWEEP_STOP}};
+    ui_state_t pad = ui;
+    for (unsigned i = 0; i < sizeof pads / sizeof pads[0]; i++) {
+      pad.screen = SCREEN_KEYPAD;
+      snprintf(pad.pad, sizeof pad.pad, "%s", pads[i].typed);
+      pad.pad_says = pads[i].says;
+      pad.focus = pads[i].focus;
+      pad.pad_for = pads[i].pad_for;
+      shot(&pad, folder, pads[i].name); shots++;
+    }
+  }
   for (unsigned r = 0; r < sizeof ranges / sizeof ranges[0]; r++) {
     for (unsigned smith = 0; smith < 2; smith++) {
       ui.screen = SCREEN_SWEEP_SETUP;

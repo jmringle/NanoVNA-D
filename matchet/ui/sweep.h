@@ -26,7 +26,14 @@ uint32_t sweep_step_hz(unsigned step);
 // Tilt an option one notch: Start or Stop to the next whole step up or down, held inside the limits; Step to
 // the next size round. by 0: only put a bad range (a stray write) back inside the limits.
 void sweep_turn(sweep_t *s, unsigned option, int by);
-bool sweep_harmonics(const sweep_t *s);  // part of it is measured on harmonics
+bool sweep_harmonics(const sweep_t *s);
+// The number pad (user 2026-12-19: MHz only). Keys '0'-'9', '.' and '<' (delete); others are ignored. Up to 4
+// digits before the point and 6 after (1 Hz), one point ("." first types "0."), no leading zeros.
+void sweep_pad_key(char text[SWEEP_PAD_LEN], char key);
+enum { SWEEP_PAD_OK, SWEEP_PAD_EMPTY, SWEEP_PAD_RANGE, SWEEP_PAD_ORDER };
+// The typed MHz as Start or Stop of s: SWEEP_PAD_OK and *hz, or why not: nothing typed, outside 600 Hz to
+// 2700 MHz, or Start not at least SWEEP_GAP_HZ under Stop.
+int sweep_pad_value(const sweep_t *s, unsigned option, const char *text, uint32_t *hz);  // part of it is measured on harmonics
 // "600 Hz", "1.6 kHz", "50 kHz", "1.05 MHz" (from 1 MHz, to the kHz), "2700 MHz".
 void format_hz(char *out, size_t size, uint32_t hz);
 // R + jX from S11: "48+j12 ohm", "over 9999 ohm"; false and "" if it isn't a reading.
