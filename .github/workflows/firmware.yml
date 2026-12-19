@@ -66,6 +66,7 @@ jobs:
             echo "::error::Matchet H.bin is $size bytes, over the 96 KB program area: it would overwrite the calibration"
             exit 1
           fi
+          (cd build-matchet && sha256sum H.bin | tee H.bin.sha256)
       # The SD card is left out of Matchet's build unless asked for (MATCHET_SD=1): built so it keeps compiling.
       # It's opt-in, so not fitting is a warning, not a failure. Too big, the linker makes no file at all
       # ("region `flash0' overflowed by N bytes"): that's the warning; any other error still fails.
@@ -88,6 +89,14 @@ jobs:
           path: |
             build/H.bin
             build/H.bin.sha256
+      # Matchet's own build, to flash and try a commit without making a release (releases build it again,
+      # from the Radio repo's firmware-commit.txt). Kept apart so it isn't mistaken for the stock H.bin.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: matchet-firmware-H
+          path: |
+            build-matchet/H.bin
+            build-matchet/H.bin.sha256
   # Matchet's PC-side checks (matchet/Makefile): the tables and restricted-band check, with the Matchet app's
   # shared cases; the screens in the simulator, which fails on overlapping or off-screen text. The
   # screenshots are kept as an artifact.
